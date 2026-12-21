@@ -69,7 +69,7 @@ export default {
   // Some macOS ffprobe installer tarballs ship the executable with mode 0644.
   // Repair its permissions before the unpacked resources are signed.
   async afterPack({ appOutDir, packager }) {
-    // Local builds stage a standalone helper from a separate, private checkout.
+    // Integrated builds stage the standalone helper built from bridge/.
     // Keep symlinks relative when copying the Python framework before app signing.
     const helper = process.env.ECC_BRIDGE_BUNDLE;
     if (helper) {

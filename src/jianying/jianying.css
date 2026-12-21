@@ -3,8 +3,13 @@
   padding: 6px 10px; border-radius: 6px; cursor: pointer; -webkit-app-region: no-drag;
 }
 .jy-trigger { color: #ffac86; white-space: nowrap; }
-.jy-panel { width: min(580px, 90vw); max-height: 78vh; overflow: auto; padding: 22px; border: 1px solid #383a41;
+.jy-panel { width: min(580px, 90vw); max-height: 82vh; overflow: hidden; padding: 0 22px; border: 1px solid #383a41;
   border-radius: 14px; margin: auto; color: #f6f6f8; background: #1a1b20; font: 13px/1.65 system-ui; }
+.jy-panel[open] { display: flex; flex-direction: column; }
+.jy-panel > .jy-row { flex: none; }
+.jy-panel > footer { border-top: 1px solid #393a40; flex-wrap: wrap; }
+.jy-panel > .jy-content { overflow: auto; min-height: 0; overscroll-behavior: contain; padding: 0 3px 8px; }
+.jy-panel strong { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .jy-panel::backdrop { background: #08080ada; }
 .jy-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; }
 .jy-row + .jy-row { border-top: 1px solid #33353d; }

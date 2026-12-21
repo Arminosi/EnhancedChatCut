@@ -1,6 +1,6 @@
 # EnhancedChatCut
 
-EnhancedChatCut adds an Electron workflow for importing the active timeline and reviewing changes to a separate Jianying working copy. Desktop builds with the integrated bridge run it directly from the app bundle. The private runtime is distributed separately from this source tree. [Setup and supported edits](docs/jianying.md). Desktop MCP defaults to port 5200. The upstream documentation follows.
+EnhancedChatCut adds an Electron workflow for importing the active timeline and reviewing changes to a separate Jianying working copy. Desktop builds with the integrated bridge run it directly from the app bundle. The [Bridge source](bridge/) is included in this repository. Apple Silicon builds can use `npm run desktop:dist:bridge`. [Setup and supported edits](docs/jianying.md). Desktop MCP defaults to port 5200. The upstream documentation follows.
 
 ---
 

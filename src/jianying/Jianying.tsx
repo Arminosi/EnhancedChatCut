@@ -7,8 +7,8 @@ import { createProject } from '../persist/projectStore';
 import type { MediaAsset, ProjectDoc } from '../editor/types';
 import { buildProject, review } from './adapter';
 
-function Modal({ title, busy, close, children }: {
-  title: string; busy: boolean; close: () => void; children: ReactNode;
+function Modal({ title, busy, close, children, footer }: {
+  title: string; busy: boolean; close: () => void; children: ReactNode; footer?: ReactNode;
 }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => {
@@ -20,7 +20,8 @@ function Modal({ title, busy, close, children }: {
     onCancel={e => { e.preventDefault(); if (!busy) close(); }}
     onKeyDown={e => e.stopPropagation()}>
     <div className="jy-row"><strong>{title}</strong><button disabled={busy} onClick={close}>关闭</button></div>
-    {children}
+    <div className="jy-content">{children}</div>
+    {footer && <footer className="jy-row">{footer}</footer>}
   </dialog>, document.body);
 }
 
@@ -95,7 +96,8 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
   }
   return <>
     <button className="jy-trigger" disabled={busy} onClick={() => select()}>{busy ? '读取中…' : '导入剪映草稿'}</button>
-    {(source || error) && <Modal title={source?.name || '剪映草稿'} busy={busy} close={() => { setSource(undefined); setError(''); }}>
+    {(source || error) && <Modal footer={source && <><span>原稿只读</span><button className="jy-primary" disabled={busy} onClick={load}>{busy ? '导入中…' : '创建关联工程'}</button></>}
+      title={source?.name || '剪映草稿'} busy={busy} close={() => { setSource(undefined); setError(''); }}>
       {source && <>
         <p>活动时间线 · {source.snapshot.segments.length} 个片段 · {source.snapshot.fps} fps</p>
         {source.layout && <p>包含 {Object.keys(source.layout.children).length} 条子时间线。剪映专属效果、蒙版与字体的预览可能有差异。</p>}
@@ -116,7 +118,6 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
         </details>
       </>}
       {error && <p role="alert">{error}</p>}
-      {source && <div className="jy-row"><span>原稿只读</span><button className="jy-primary" disabled={busy} onClick={load}>{busy ? '导入中…' : '创建关联工程'}</button></div>}
     </Modal>}
   </>;
 }
@@ -161,7 +162,13 @@ export function JianyingReview({ project, doc }: { project: string; doc: Project
   }
   return <>
     <button className="jy-trigger" onClick={() => { setPicked(null); setResult(''); setOpen(true); }}>剪映副本{error ? ' · !' : !active ? ' · 未选中' : changes.length ? ' · ' + changes.length : ''}</button>
-    {open && <Modal title={'剪映工作副本 · ' + (binding?.name || '关联失败')} busy={busy} close={() => setOpen(false)}>
+    {open && <Modal footer={binding && <>
+        <button disabled={busy} onClick={() => run('reveal')}>显示副本</button>
+        {binding.last && <button disabled={busy || !active} onClick={() => run('rollback')}>回滚上次提交</button>}
+        <button className="jy-primary" disabled={busy || !active || !selected.length || selected.length > 32}
+          onClick={() => run('commit')}>{busy ? '处理中…' : '检查并提交 ' + selected.length + ' 项'}</button>
+      </>}
+      title={'剪映工作副本 · ' + (binding?.name || '关联失败')} busy={busy} close={() => setOpen(false)}>
       <p>仅提交所选标题、导入字幕和音量。新增片段、效果、样式及时间调整只保存在本地。原草稿不变。</p>
       {changes.map(c => <label key={c.id} className="jy-row">
         <input type="checkbox" checked={chosen.has(c.id)} disabled={busy}
@@ -175,12 +182,6 @@ export function JianyingReview({ project, doc }: { project: string; doc: Project
       {selected.length > 32 && <p>单次最多 32 项，请减少选择。</p>}
       {result && <p role="status">{result}</p>}
       {error && <p role="alert">{error}</p>}
-      {binding && <div className="jy-row">
-        <button disabled={busy} onClick={() => run('reveal')}>显示副本</button>
-        {binding.last && <button disabled={busy || !active} onClick={() => run('rollback')}>回滚上次提交</button>}
-        <button className="jy-primary" disabled={busy || !active || !selected.length || selected.length > 32}
-          onClick={() => run('commit')}>{busy ? '处理中…' : '检查并提交 ' + selected.length + ' 项'}</button>
-      </div>}
     </Modal>}
   </>;
 }

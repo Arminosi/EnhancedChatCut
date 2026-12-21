@@ -1,0 +1,11 @@
+{
+  "version": "macos-draft",
+  "schema": 360000,
+  "adapter": "encrypted_draft",
+  "scope": "offline_working_copy",
+  "draft_codec": "auto-plain-or-aes-256-gcm-v1",
+  "native_write": false,
+  "read_metadata": "full_saved_draft",
+  "preview": "Use Web Studio preview or media.frames on macOS.",
+  "reason": "MACOS_OFFLINE_FILE_ADAPTER"
+}

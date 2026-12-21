@@ -1,4 +1,5 @@
 import './chdir-first.ts';
+import { confirmJianying, groupMedia } from './jianying-confirm.ts';
 import { createJianyingService } from './jianying-service.ts';
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
@@ -173,13 +174,19 @@ function registerDesktopHandlers(trustedOrigin: string): void {
       return (await dialog.showOpenDialog({ title: '补充缺失的素材目录', properties: ['openDirectory'] })).filePaths[0];
     },
     async approveMedia(files) {
-      return (await dialog.showMessageBox({
-        type: 'question', message: '允许关联工程引用的 ' + files.length + ' 个外部素材？',
-        detail: '仅引用下列本机文件，不改动源素材。\n' + files.join('\n'),
-        buttons: ['仅工程内素材', '允许关联'], cancelId: 0, defaultId: 0,
-      })).response === 1;
+      const sections = groupMedia(files);
+      return confirmJianying(mainWindow, {
+        title: '允许关联工程引用的 ' + files.length + ' 个外部素材？',
+        hint: '来自 ' + sections.length + ' 个文件夹。仅引用列出的文件，不改动源素材。',
+        sections, deny: '仅工程内素材', allow: '允许关联',
+      });
     },
     async confirm(message, detail) {
+      if (detail.length > 380 || detail.split('\n').length > 8) {
+        return confirmJianying(mainWindow, {
+          title: message, hint: '请核对工作副本路径和变更内容。', detail, deny: '取消', allow: '确认提交',
+        });
+      }
       return (await dialog.showMessageBox({ type: 'question', message, detail,
         buttons: ['取消', '确认提交'], cancelId: 0, defaultId: 0 })).response === 1;
     },

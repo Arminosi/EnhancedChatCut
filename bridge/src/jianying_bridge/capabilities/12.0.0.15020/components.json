@@ -1,0 +1,15 @@
+{
+  "version": "12.0.0.15020",
+  "schema": 360000,
+  "new_version": "197.0.0",
+  "adapter": "encrypted_draft",
+  "scope": "offline_working_copy",
+  "draft_codec": "aes-256-gcm-v1",
+  "lyra_sha256": "93c952a920f5de753b4a5f269e901639fb376c8aa26e669460bab547641582b2",
+  "native_write": false,
+  "read_metadata": "full_saved_draft",
+  "blueprint": "offline_candidate",
+  "host_required": false,
+  "preview": "WGC 2560x1380@120, 2560x1392@96, 3008x1808@144, 16:9. Clock only at 120 DPI.",
+  "reason": "OFFLINE_FILE_ADAPTER_VERIFIED"
+}

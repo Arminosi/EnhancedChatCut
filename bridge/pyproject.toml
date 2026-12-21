@@ -1,0 +1,34 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "jianying-agent-bridge"
+version = "0.7.0"
+description = "Local cross-platform (Windows & macOS) Jianying desktop bridge"
+requires-python = ">=3.12,<3.14"
+dependencies = [
+  "mcp==1.30.0",
+  "pyJianYingDraft==0.3.1",
+  "psutil==7.2.2",
+  "defusedxml==0.7.1",
+  "numpy>=2.0",
+  "opencv-python>=4.10",
+  "pillow>=11.0",
+  "pywin32==312; sys_platform == 'win32'",
+  "windows-capture==2.0.1; sys_platform == 'win32'",
+  "cryptography>=42; sys_platform != 'win32'",
+]
+
+[project.scripts]
+jybridge = "jianying_bridge.cli:main"
+
+[tool.setuptools.package-data]
+jianying_bridge = ["capabilities/*/*.json", "capabilities/*/*.png"]
+
+[tool.ruff.lint]
+select = ["E4", "E7", "E9", "F", "B", "I"]
+
+[tool.pytest.ini_options]
+pythonpath = ["src"]
+testpaths = ["tests"]

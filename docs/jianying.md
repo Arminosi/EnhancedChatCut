@@ -1,12 +1,12 @@
 # EnhancedChatCut · 剪映工作副本
 
-本功能位于 Electron 桌面端。浏览器和 Docker 版仍可使用原有的时间线导入与新草稿导出。配有内置组件的桌面安装包通过 JianYingBridge 使用文件级事务。公开仓库只包含接入代码，不包含私有组件、工程或媒体。
+本功能位于 Electron 桌面端。浏览器和 Docker 版仍可使用原有的时间线导入与新草稿导出。配有内置组件的桌面安装包通过 JianYingBridge 使用文件级事务。[Bridge 源码](../bridge/) 和桌面端代码在同一仓库维护。
 
 ## 使用流程
 
 1. 使用已内置 Bridge 的桌面版，无需安装 Python 或设置环境变量。选择一个已关闭且 Bridge 支持的本地剪映草稿。原稿目录含有锁文件、链接、过大的内嵌素材或未支持的版本时，Bridge 可能拒绝创建副本。
 2. 在工程首页选择 **导入剪映草稿**，选中包含 `draft_info.json` 或 `draft_content.json` 的单个工程文件夹，确认创建独立副本。无需选 JSON 文件或草稿库根目录。取消后续操作不会自动删除已创建的副本。
-3. 应用会自动查找工程内素材。若原稿引用外部素材，系统会集中列出文件路径，核对后选择 **允许关联**，也可以只导入工程内素材。原始路径留在主进程。导入时会复用同一个文件，并为不兼容的视频制作本机播放副本。请保留原始素材位置。
+3. 应用会自动查找工程内素材。若原稿引用外部素材，独立窗口会按文件夹分组，列表可以滚动和折叠。底部操作按钮固定可见。核对后选择 **允许关联**，也可以只导入工程内素材。原始路径留在主进程。导入时会复用同一个文件，并为不兼容的视频制作本机播放副本。请保留原始素材位置。
 4. 查看匹配数和子时间线数量。**核对或调整素材** 可逐项检查，**补充素材文件夹** 用于手动重新关联缺失文件。未匹配的片段会在确认后跳过。旧版 Bridge 退回基础导入，只有主时间线，需自行补充外部素材目录，变速和复合片段可能缺失。
 5. 进入编辑器后，可以手动操作或让 Agent 编辑。保存、撤销、重做仅影响本地编辑器工程。建议先试一次普通标题更改。顶栏 **剪映副本** 会显示可提交的变更数。
 6. 检查并勾选变更，单次最多 32 项。应用先生成计划，再显示系统确认框。核对路径、时间、原值和新值后确认。计划 180 秒内有效。过期后重新检查。
@@ -30,7 +30,20 @@
 
 打包版只调用应用资源目录下的 `jianying-bridge/jybridge`（Windows 使用 `jybridge.exe`）。剪映工作区与应用组件独立存放，切换用户数据目录不会改变组件位置。运行时不读取 `JYBRIDGE_BIN`，也不会搜索外部 Python 环境。
 
-构建含剪映组件的安装包时，将 `ECC_BRIDGE_BUNDLE` 指向获授权的、与目标平台架构一致的独立运行目录。该目录的顶层应包含可执行文件和它所需的运行库。打包器在签名前复制整个目录。请勿在公开发布流程中使用私有组件。未提供组件的构建无法导入剪映草稿。
+### 从仓库构建内置版
+
+源码位于 `bridge/`，与 EnhancedChatCut 一起检出。无需子模块或私有仓库权限。在 Apple Silicon Mac 上准备好 Node、npm 和原生 arm64 Python 3.12 或 3.13，在仓库根目录执行以下命令。
+
+```sh
+npm ci
+npm run desktop:dist:bridge
+```
+
+该命令使用仓库内的源码和临时 Python 环境生成独立组件，并用隔离测试样例验证导入、提交和回滚。检查通过后构建 `release/mac-arm64/EnhancedChatCut.app`。若只需构建和验证组件，执行 `npm run bridge:build`，输出位于 `.cache/jianying/jybridge`。构建机可用 `ECC_BUILD_PYTHON` 指定解释器。
+
+### 其他构建方式
+
+使用已有独立组件时，将 `ECC_BRIDGE_BUNDLE` 指向与目标平台架构一致的运行目录。该目录的顶层应包含可执行文件和它所需的运行库。打包器在签名前复制整个目录。未提供组件的构建无法导入剪映草稿。
 
 仅在源码开发模式下使用外部 Bridge。开发构建遵循上游的 Node 和原生依赖要求。在已安装 Bridge 的终端执行下列命令。
 
@@ -41,12 +54,14 @@ export JYBRIDGE_BIN="$(command -v jybridge)"
 npm run desktop:dev
 ```
 
-默认外部 MCP 端口为 5200，冲突时以应用的 MCP 面板为准。客户端名称为 enhancedchatcut。默认凭据与端口记录在 ~/.enhancedchatcut 下，开发配置会另建隔离目录。环境变量 ENHANCEDCHATCUT_MCP_TOKEN 可覆盖凭据。请勿将令牌、个人路径、工作目录或 Bridge 软件提交到本仓库。
+默认外部 MCP 端口为 5200，冲突时以应用的 MCP 面板为准。客户端名称为 enhancedchatcut。默认凭据与端口记录在 ~/.enhancedchatcut 下，开发配置会另建隔离目录。环境变量 ENHANCEDCHATCUT_MCP_TOKEN 可覆盖凭据。请勿将令牌、个人路径、工作目录或本地打包产物提交到本仓库。
 
 ```sh
 npm run verify:jianying
-# 使用独立测试目录中的可丢弃明文样例，含普通标题和简单音频
-JY_TEST_FIXTURE=/path/to/test/landscape npm run verify:jianying:bridge
+# 在有图形界面的桌面环境检查长清单、按钮位置和关窗行为
+npm run verify:jianying:dialog
+# 用仓库内的合成明文样例测试工作副本
+JY_TEST_FIXTURE=bridge/artifacts/golden/landscape npm run verify:jianying:bridge
 ```
 
 文件选择只在主进程的系统对话框进行。主进程使用独立 JYBRIDGE_HOME，调用 fork、editor-manifest 和 stdio MCP。绑定与历史位于 Electron userData 下的 JianyingWorkspaces，按工程标识关联，不随 .ccproj 导出。复制项目不会获得原副本的提交权限。删除工程不会删除已有工作副本。工作区含文件备份和历史，请妥善保管。

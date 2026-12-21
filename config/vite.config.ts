@@ -143,6 +143,11 @@ export default defineConfig(({ mode }) => {
         clientFiles: ['/src/main.tsx'],
       },
       fs: {
+        // Retain Vite's default exclusions and exclude local Python dependencies and packaged binaries.
+        deny: [
+          '.env', '.env.*', '*.{crt,pem,key,p12,pfx,cer,der}', '.npmrc', '.yarnrc.yml', '**/.git/**',
+          '**/bridge/**', '**/.cache/jianying/**', '**/release/**/jianying-bridge/**',
+        ],
         // Worktrees may symlink node_modules to the primary checkout. Keep
         // imported runtime assets (for example ONNX Runtime WASM) readable.
         allow: [searchForWorkspaceRoot(process.cwd()), realpathSync('node_modules')],
