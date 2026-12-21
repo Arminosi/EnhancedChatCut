@@ -11,13 +11,16 @@ async function test() {
       '/example/' + i % 2 + '/' + '素材'.repeat(60) + i + '<b>.mp4');
     const sections = groupMedia(files);
     assert.equal(sections.length, 2);
-    const shown = new Promise<BrowserWindow>(resolve => {
-      app.once('browser-window-created', (_, window) => window.once('show', () => resolve(window)));
+    const loaded = new Promise<BrowserWindow>(resolve => {
+      app.once('browser-window-created', (_, window) => window.webContents.once('did-finish-load', () => resolve(window)));
     });
     const result = confirmJianying(parent, {
       title: '核对外部素材', hint: '仅引用文件', sections, deny: '仅工程内素材', allow: '允许关联',
     });
-    const child = await shown;
+    // Modal sheets on macOS can skip the show event when the app is inactive.
+    // Wait for the document, then check the populated list and its viewport.
+    const child = await loaded;
+    child.webContents.setBackgroundThrottling(false);
     child.setContentSize(480, 300);
     const stats = await child.webContents.executeJavaScript(`new Promise(resolve => {
       function check() {
