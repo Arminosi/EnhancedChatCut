@@ -12,7 +12,7 @@ import {
   unregisterEditor,
 } from '../external-agent/broker.ts';
 import { handleMcpRequest, mcpTools } from '../external-agent/mcp.ts';
-import { exportJianyingDraft } from '../external-agent/jianying-export.ts';
+import { draftStatus, saveJianyingDraft } from '../external-agent/jianying-save.ts';
 import { CONNECT_CLIENTS, connectExternalClient } from '../external-agent/client-connect.ts';
 import { claimBrowserProjectOwnership } from '../external-agent/project-edit-ownership.ts';
 import {
@@ -83,6 +83,7 @@ async function handleEditorBootstrap(req: IncomingMessage, res: ServerResponse):
   sendBridgeJson(res, 200, editorBootstrapPayload());
 }
 
+const draftProgress = new Map<string,{detail:string;done?:number;total?:number}>();
 export async function handleExternalAgentBridge(
   req: IncomingMessage,
   res: ServerResponse,
@@ -106,10 +107,25 @@ export async function handleExternalAgentBridge(
     sendBridgeJson(res, 415, { error: 'editor bridge writes require JSON' });
     return;
   }
+  if (write && url.pathname === '/jianying-status') {
+    const body = await readBridgeJson(req);
+    if (typeof body.jobToken === 'string') {
+      sendBridgeJson(res, 200, {ok:true, progress:draftProgress.get(body.jobToken)});
+    } else {
+      try {sendBridgeJson(res, 200, {ok:true, target:await draftStatus(body)});}
+      catch(e) {sendBridgeJson(res, 400, {ok:false, error:e instanceof Error?e.message:'无法读取关联'});}
+    }
+    return;
+  }
   if (write && url.pathname === '/jianying-export') {
     const body = await readBridgeJson(req);
-    const result = await exportJianyingDraft(body);
-    sendBridgeJson(res, result.ok ? 200 : 400, result);
+    const token=typeof body.jobToken==='string' && body.jobToken.length<=64 ? body.jobToken : '';
+    try {
+      const result = await saveJianyingDraft(body,{report(detail,done,total){
+        if(token) draftProgress.set(token,{detail,done,total});
+      }});
+      sendBridgeJson(res, result.ok ? 200 : 400, result);
+    } finally { if(token) draftProgress.delete(token); }
     return;
   }
   if (write && url.pathname === '/connect-client') {

@@ -146,3 +146,28 @@ assert.deepEqual(exported.map(c => [c.text, c.kind ?? 'subtitle', !!c.hidden]), 
 ]);
 assert.notEqual(exported[0]!.trackName, exported[1]!.trackName);
 console.log('PASS · mixed native track, hidden subtitle, distinct title and caption exports');
+
+const { nativeBinding, saveNative } = await import('./incremental');
+const { jianyingExportBody } = await import('../agent/tools/jianying-export-tool');
+const native = { snapshot:mixed, clips:states, links:split.links, name:'mixed', timeline:split.doc.activeTimelineId };
+const published = { ...native, publication: { name:'mixed copy' } };
+const operations:string[] = [];
+const api = {
+  async publish() { operations.push('publish'); return published; },
+  async commit(_id:string, version:string, edits:import('../../shared/jianying').Change[]) {
+    assert.equal(version, mixed.revision);
+    assert.equal(edits.length,1);
+    assert.equal(edits[0].edit!.fields.text,'增量字幕');
+    operations.push('commit');
+    return published;
+  },
+} as unknown as import('../../shared/jianying').JianyingApi;
+await assert.rejects(nativeBinding('missing',split.doc),/工作副本关联/);
+assert.throws(()=>jianyingExportBody({}, {getDoc:()=>split.doc} as import('../agent/context').AgentContext),/增量提交/);
+assert.equal((await saveNative('id',split.doc,native,api)).mode,'created');
+assert.equal((await saveNative('id',split.doc,published,api)).mode,'unchanged');
+const caption = Object.values(activeTimeline(split.doc).tracks!).find(track=>track?.captions)!.captions!;
+caption.words![0].text = '增量字幕';
+assert.equal((await saveNative('id',split.doc,published,api)).changes,1);
+assert.deepEqual(operations,['publish','commit']);
+console.log('PASS · imported draft export shares native commit path, no-op and detached draft protection');

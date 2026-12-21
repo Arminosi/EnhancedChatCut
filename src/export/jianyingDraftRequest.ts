@@ -34,6 +34,8 @@ export interface JianyingDraftClip {
   volume?: number;
   name: string;
   trackName?: string;
+  key?: string;
+  lane?: string;
   layer?: number;
   graphic?: { item: TimelineItem; width: number; height: number; fit?: AspectFit };
 }
@@ -46,9 +48,13 @@ export interface JianyingDraftCaption {
   endMs: number;
   text: string;
   trackName?: string;
+  key?: string;
+  lane?: string;
 }
 
 export interface JianyingDraftPayload {
+  projectId?: string;
+  timelineId?: string;
   fps: number;
   width: number;
   height: number;
@@ -98,7 +104,11 @@ function playbackSpans(item: TimelineItem & { kind: FileClipKind }, fps: number)
 
 // A span clipped by its sequence window starts that many frames later in its
 // source; rates compose through the nesting. Stills stay stills.
-type ExportLane = { trackName: string; layer: number };
+type ExportLane = { trackName: string; layer: number; lane?: string };
+function identity(placement: TimelinePlacement, lane: ExportLane | undefined, ...ids: unknown[]) {
+  if (!lane?.lane) return {};
+  return { lane: lane.lane, key: JSON.stringify([placement.ancestorTracks?.map(a => a.itemId), placement.timeline.id, ...ids]) };
+}
 
 function laneOrder(placement: TimelinePlacement, track: TrackId): number[] {
   return [...(placement.ancestorTracks ?? []), { timeline: placement.timeline, track }]
@@ -116,11 +126,12 @@ function placedClips(placement: TimelinePlacement, lanes: Map<TrackId, ExportLan
   const { timeline } = placement;
   const ancestorMuted = placement.ancestorTracks?.some(({ timeline, track }) => timeline.tracks?.[track]?.muted);
   return timeline.items.filter(isDraftClipItem).filter((item) => lanes.has(item.track))
-    .flatMap((item) => playbackSpans(item, timeline.fps).flatMap((span) => {
+    .flatMap((item) => playbackSpans(item, timeline.fps).flatMap((span, part) => {
     const placed = placeRange(placement, span.startFrame, span.endFrame);
     if (!placed) return [];
     const still = item.kind === 'image' || item.kind === 'gif';
     return [{
+      ...identity(placement, lanes.get(item.track), item.id, part),
       kind: item.kind,
       src: item.kind === 'audio' ? item.denoisedSrc ?? item.src ?? '' : item.src ?? '',
       startFrame: placed.rootStart,
@@ -168,8 +179,10 @@ function placedCaptions(placement: TimelinePlacement, lanes: Map<TrackId, Export
   for (const { id, captions } of entries) {
     if (!captions?.enabled) continue;
     const trackName = lanes.get(id)?.trackName;
+    let page = 0;
     for (const { start, end, words } of captionPages(captions, timeline.items, timeline.fps)) {
-      cues.push({ startMs: start, endMs: end, text: joinCaptionWords(words), trackName });
+      cues.push({ ...identity(placement, lanes.get(id), 'subtitle', id, words[0]?.id ?? page++),
+        startMs: start, endMs: end, text: joinCaptionWords(words), trackName });
     }
     // A draft can keep disabled cues, unlike a rendered video or standalone SRT.
     // Only restore hidden native cues, never words removed from a generated transcript.
@@ -177,7 +190,7 @@ function placedCaptions(placement: TimelinePlacement, lanes: Map<TrackId, Export
       const override = captions.wordOverrides?.[i];
       if (!override?.hidden || !word.id || !captions.jianyingCues?.[word.id]) return;
       const offset = override.timingOffsetMs ?? 0;
-      cues.push({ startMs: word.start + offset, endMs: word.end + offset,
+      cues.push({ ...identity(placement, lanes.get(id), 'subtitle', id, word.id), startMs: word.start + offset, endMs: word.end + offset,
         text: override.text ?? word.text, trackName, hidden: true });
     });
   }
@@ -192,14 +205,15 @@ function placedCaptions(placement: TimelinePlacement, lanes: Map<TrackId, Export
     const start = ms(item.startFrame);
     const end = ms(item.startFrame + item.durationInFrames);
     if (item.kind === 'text' && typeof item.props?.text === 'string' && item.props.text.trim()) {
-      cues.push({ startMs: start, endMs: end, text: item.props.text, trackName: lane.trackName,
+      cues.push({ ...identity(placement, lane, item.id), startMs: start, endMs: end, text: item.props.text, trackName: lane.trackName,
         kind: item.jianying?.segment.kind === 'subtitle' ? 'subtitle' : 'text' });
     }
     if (item.kind !== 'motion-graphic') continue;
+    let part = 0;
     for (const cue of graphicCaptionPages(item)) {
       const startMs = Math.max(start, start + cue.startMs);
       const endMs = Math.min(end, start + cue.endMs);
-      if (endMs > startMs) cues.push({ startMs, endMs, text: cue.text, trackName: lane.trackName });
+      if (endMs > startMs) cues.push({ ...identity(placement, lane, item.id, part++), startMs, endMs, text: cue.text, trackName: lane.trackName });
     }
   }
   return cues.flatMap((cue) => {
@@ -217,6 +231,7 @@ function placedGraphics(placement: TimelinePlacement, lanes: Map<TrackId, Export
     const placed = placeRange(placement, item.startFrame, item.startFrame + item.durationInFrames);
     if (!placed) return [];
     return [{
+      ...identity(placement, lane, item.id),
       kind: 'graphic',
       src: '',
       startFrame: placed.rootStart,
@@ -232,7 +247,7 @@ function placedGraphics(placement: TimelinePlacement, lanes: Map<TrackId, Export
 
 /** The clips and captions of the project's active timeline, as the exporter
  * takes them, with nested sequences flattened onto it in timeline order. */
-export function jianyingDraftPayload(project: ProjectDoc): JianyingDraftPayload {
+export function jianyingDraftPayload(project: ProjectDoc, projectId?: string): JianyingDraftPayload {
   const timeline = activeTimeline(project);
   const placements = timelinePlacements(project, timeline.id).filter((placement) =>
     !placement.ancestorTracks?.some(({ timeline, track }) => timeline.tracks?.[track]?.hidden));
@@ -248,9 +263,11 @@ export function jianyingDraftPayload(project: ProjectDoc): JianyingDraftPayload 
     let trackName = label;
     for (let suffix = 2; labels.has(trackName); suffix++) trackName = `${label} (${suffix})`;
     labels.add(trackName);
-    lanes.get(placement)?.set(track, { trackName, layer });
+    lanes.get(placement)?.set(track, { trackName, layer,
+      ...(projectId ? { lane: JSON.stringify([placement.ancestorTracks?.map(a => a.itemId), placement.timeline.id, track]) } : {}) });
   });
   return {
+    ...(projectId ? { projectId, timelineId: timeline.id } : {}),
     fps: timeline.fps,
     width: timeline.width,
     height: timeline.height,

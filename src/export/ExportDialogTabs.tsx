@@ -2,7 +2,7 @@ import type { ProjectDoc, TimelineState } from '../editor/types';
 import { trackAlias } from '../editor/types';
 import { Icon } from '../components/icons';
 import { useT } from '../i18n/locale';
-import { jianyingDraftPayload } from './jianyingDraftRequest';
+import type { ExportJobStore } from './backgroundExportStore';
 import {
   MAX_VIDEO_BITRATE_MBPS,
   MIN_VIDEO_BITRATE_MBPS,
@@ -18,13 +18,13 @@ import {
 import type { ExportQaUiState, ExportTab } from './useExportWorkflow';
 import { fcpxmlBackgroundFillCount } from './fcpxml';
 import {
-  jianyingDraftTarget,
   jianyingStoreHint,
   loadJianYingDraftPreference,
   saveJianYingDraftPreference,
   type JianYingDraftStore,
 } from './jianyingDraftPreference';
-import { useState } from 'react';
+import { useEffect, useState, useSyncExternalStore } from 'react';
+import { draftJob, draftTarget, startDraftJob, type Target } from './jianyingExportJob';
 
 /** The local server this page exports through runs on the same machine, so the
  * browser's OS is the one whose draft store the export writes to. */
@@ -217,58 +217,56 @@ function XmlTab({ state, nleFormat, includeMg, mgCount, setNleFormat, setInclude
   );
 }
 
-interface JianyingExportOutcome {
-  draftName: string;
-  draftPath: string;
-  addedVideos: number;
-  addedAudios: number;
-  captions: number;
-  titles?: number;
-  warnings: string[];
-}
-
-function JianyingTab({ project, base }: { project: ProjectDoc; base: string }) {
+type DraftProps = { project:ProjectDoc; base:string; projectId:string; exportJobs:ExportJobStore; viewJob:(id:string)=>void };
+function JianyingTab({ project, base, projectId, exportJobs, viewJob }: DraftProps) {
   const t = useT();
-  const initial = loadJianYingDraftPreference();
-  const [draftName, setDraftName] = useState(initial.draftName || base);
+  const snapshot = useSyncExternalStore(exportJobs.subscribe, exportJobs.getSnapshot);
+  const job = draftJob(snapshot.jobs,project.activeTimelineId);
+  const busy = !!job?.busy;
+  const outcome = job?.progress.draftResult;
+  const initial = job?.draft ?? loadJianYingDraftPreference();
+  const [draftName, setDraftName] = useState(job?.draft?.name || base);
   const [store, setStore] = useState<JianYingDraftStore>(initial.store);
   const [customDir, setCustomDir] = useState(initial.customDir);
-  const [busy, setBusy] = useState(false);
-  const [outcome, setOutcome] = useState<JianyingExportOutcome | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const [loaded, setTarget] = useState<Target | null>();
+  const target = outcome ? {draftName:outcome.draftName,draftPath:outcome.draftPath,native:job?.draft?.native} : loaded;
+  useEffect(() => {
+    if (busy) return;
+    let active = true;
+    setError(null);
+    draftTarget(projectId,project).then(t => { if (active) setTarget(t); })
+      .catch(e => { if (active) { setTarget(undefined); setError(String(e)); } });
+    return () => { active = false; };
+  }, [projectId, project.activeTimelineId, busy, job?.id]);
   const updateStore = (next: JianYingDraftStore) => {
     setStore(next);
     saveJianYingDraftPreference({ store: next, customDir, draftName: draftName === base ? '' : draftName });
   };
-  const run = async () => {
-    if (busy) return;
-    setBusy(true);
-    setError(null);
-    setOutcome(null);
-    try {
-      const body = { draftName: draftName.trim(), ...jianyingDraftPayload(project), ...jianyingDraftTarget(store, customDir) };
-      const response = await fetch('/api/external-agent/jianying-export', {
-        method: 'POST',
-        headers: { 'content-type': 'application/json' },
-        body: JSON.stringify(body),
-      });
-      const data = (await response.json().catch(() => null)) as (JianyingExportOutcome & { ok?: boolean; error?: string }) | null;
-      if (!response.ok || !data?.ok) {
-        setError(data?.error ?? t('剪映草稿导出失败'));
-        return;
-      }
-      saveJianYingDraftPreference({ store, customDir, draftName: draftName.trim() });
-      setOutcome(data);
-    } catch (reason) {
-      setError(reason instanceof Error ? reason.message : String(reason));
-    } finally {
-      setBusy(false);
-    }
+  const run = () => {
+    if (busy || target === undefined) return;
+    viewJob(startDraftJob(exportJobs, projectId, project, target, {store, customDir, draftName:draftName.trim()}));
   };
+  if (busy && job) {
+    const elapsed = Math.max(0, Math.floor((job.clock - job.createdAt) / 1000));
+    const detail = job.progress.detail || '准备导出';
+    return <>
+      <InfoCard icon="video" title={job.label} text="正在后台保存。可以关闭窗口或切换页面，返回后继续查看进度。" />
+      <div role="status">{detail} · 已用 {elapsed} 秒</div>
+      <progress aria-label="剪映草稿保存进度" style={{width:'100%',accentColor:'var(--cc-accent)'}}
+        max={100} value={detail.startsWith('写入片段') ? job.progress.percent : undefined}/>
+      <button className="cc-export-cta" disabled>正在保存…</button>
+    </>;
+  }
   return (
     <>
-      <InfoCard icon="video" title={t('生成剪映草稿')}
-        text={t('把时间线上的视频、音轨与字幕写入本地草稿库，用剪映或 CapCut 打开即可继续剪辑。')} />
+      <InfoCard icon="video" title="增量保存剪映草稿"
+        text={target?.native ? '提交工作副本的全部可写变更，保留剪映原稿。需要选择部分变更时，请使用顶栏「剪映副本」。'
+          : target ? '只更新这份草稿中有变化的片段，未改动的素材继续沿用。'
+          : '首次导出会关联当前时间线，之后增量保存到同一份草稿。'} />
+      {target && <Row label="已关联草稿"><span style={{overflowWrap:'anywhere'}}>{target.draftName}</span></Row>}
+      {target?.draftPath && !outcome && <p className="cc-export-footnote" style={{overflowWrap:'anywhere'}}>{target.draftPath}</p>}
+      {target === null && <>
       <Row label={t('草稿名称')}>
         <input className="cc-export-select" value={draftName}
           onChange={(event) => setDraftName(event.target.value)} disabled={busy} />
@@ -299,37 +297,43 @@ function JianyingTab({ project, base }: { project: ProjectDoc; base: string }) {
       <p className="cc-export-footnote">
         {t('剪映 6.0 起草稿文件已加密，本工具生成明文草稿，建议使用剪映 5.9.0 或更早版本打开；CapCut 国际版不受此限制。')}
       </p>
+      </>}
+      {outcome && job?.draft?.native && <p role="status" aria-label="上次保存结果">{outcome.mode === 'unchanged' ? '没有可提交的变更' :
+        '已同步到剪映草稿库，提交 ' + outcome.changes + ' 项变更'}</p>}
       {error && <p className="cc-export-error" role="alert">{error}</p>}
-      {outcome && (
+      {outcome && !job?.draft?.native && (
         <div className="cc-export-info">
           <span><Icon name="check" size={19} /></span>
           <div>
-            <strong>{t('草稿已生成')} · {outcome.draftName}</strong>
+            <strong>{outcome.mode === 'unchanged' ? '没有变更，未写入' : outcome.mode === 'created' ? '已创建并开启增量保存' : '增量保存 ' + outcome.changes + ' 项变更'} · {outcome.draftName}</strong>
             <p>
               {t('{videos} 个视频 · {audios} 个音轨 · {captions} 条字幕', {
-                videos: outcome.addedVideos,
-                audios: outcome.addedAudios,
-                captions: outcome.captions,
+                videos: outcome.addedVideos ?? 0,
+                audios: outcome.addedAudios ?? 0,
+                captions: outcome.captions ?? 0,
               })}
               {!!outcome.titles && <> · {t('文字')} {outcome.titles}</>}
               <br />
               {outcome.draftPath}
-              {outcome.warnings.length > 0 && (
+              {!!outcome.warnings?.length && (
                 <><br />{outcome.warnings.join('；')}</>
               )}
             </p>
           </div>
         </div>
       )}
-      <button type="button" className="cc-export-cta" onClick={() => void run()} disabled={busy}>
+      <button type="button" className="cc-export-cta" onClick={() => void run()} disabled={busy || target === undefined}>
         {!busy && <Icon name="download" size={17} />}
-        {busy ? t('正在生成草稿…') : t('导出到剪映')}
+        {target === undefined ? (error ? '关联不可用' : '正在检查关联…') : target ? '增量保存到剪映' : '创建草稿并开启增量保存'}
       </button>
     </>
   );
 }
 
 export interface ExportTabContentProps extends VideoTabProps, XmlTabProps {
+  exportJobs: ExportJobStore;
+  viewJob: (id:string)=>void;
+  projectId: string;
   tab: ExportTab;
   state: TimelineState;
   project: ProjectDoc;
@@ -343,6 +347,6 @@ export function ExportTabContent(props: ExportTabContentProps) {
   if (props.tab === 'audio') return <AudioTab />;
   if (props.tab === 'mg') return <MotionGraphicsTab count={props.mgCount} />;
   if (props.tab === 'subtitles') return <SubtitlesTab state={props.state} subtitles={props.subtitles} />;
-  if (props.tab === 'jianying') return <JianyingTab project={props.project} base={props.base} />;
+  if (props.tab === 'jianying') return <JianyingTab exportJobs={props.exportJobs} viewJob={props.viewJob} key={props.projectId + props.project.activeTimelineId} projectId={props.projectId} project={props.project} base={props.base} />;
   return <XmlTab {...props} />;
 }

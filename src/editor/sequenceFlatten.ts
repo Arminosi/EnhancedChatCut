@@ -20,7 +20,7 @@ export interface TimelinePlacement {
   /** This timeline's frames per root frame: the product of the nesting playback rates. */
   rate: number;
   /** The parent lanes that stack this instance within the root composition. */
-  ancestorTracks?: ReadonlyArray<{ timeline: Timeline; track: TrackId }>;
+  ancestorTracks?: ReadonlyArray<{ timeline: Timeline; track: TrackId; itemId?: string }>;
 }
 
 /** A range clipped to a placement's window and mapped onto the root timeline. */
@@ -79,7 +79,7 @@ export function timelinePlacements(
         toFrame: window.endFrame,
         rootFrame: shown.rootStart,
         rate: placement.rate * timelineFramesToSourceFrames(item, 1),
-        ancestorTracks: [...(placement.ancestorTracks ?? []), { timeline: placement.timeline, track: item.track }],
+        ancestorTracks: [...(placement.ancestorTracks ?? []), { timeline: placement.timeline, track: item.track, itemId: item.id }],
       });
     }
   };

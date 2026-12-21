@@ -10,7 +10,7 @@ import {
   jianyingExportOutcome,
   type JianyingExportResponse,
 } from '../../src/agent/tools/jianying-export-tool.js';
-import { exportJianyingDraft } from './jianying-export.js';
+import { saveJianyingDraft } from './jianying-save.js';
 
 export async function executeOfflineJianyingExport(
   name: string,
@@ -18,6 +18,6 @@ export async function executeOfflineJianyingExport(
   ctx: AgentContext,
 ): Promise<unknown> {
   if (name !== 'export_jianying_draft') return { error: `unknown tool ${name}` };
-  const result = await exportJianyingDraft(jianyingExportBody(args, ctx));
+  const result = await saveJianyingDraft(jianyingExportBody(args, ctx));
   return jianyingExportOutcome(result as JianyingExportResponse, result.ok ? 200 : 400);
 }

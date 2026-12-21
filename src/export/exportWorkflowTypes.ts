@@ -27,6 +27,10 @@ export interface ExportProgress {
   processedFrames?: number;
   totalFrames?: number;
   detail?: string;
+  draftResult?: {
+    draftName: string; draftPath?: string; mode: string; changes: number;
+    addedVideos?: number; addedAudios?: number; captions?: number; titles?: number; warnings?: string[];
+  };
   outputSize?: number;
 }
 

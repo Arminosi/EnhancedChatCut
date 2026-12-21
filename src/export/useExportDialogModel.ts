@@ -39,6 +39,7 @@ import type { ExportEngineInfo, ExportEngineReason } from './exportWorkflowTypes
 import {
   effectiveIncludeMg,
   useExportWorkflow,
+  initialExportDialogJobId,
   type ExportProgress,
   type ExportQaUiState,
   type ExportTab,
@@ -110,7 +111,7 @@ export interface ExportWorkflowModel {
   progress: ExportProgress | null;
   qa: ExportQaUiState | null;
   renderEngine: RenderEngine;
-  resetFeedback: () => void;
+  resetFeedback: (tab?: ExportTab) => void;
   selectedJobId: string | null;
   cancelJob: (jobId: string) => void;
   viewJob: (jobId: string | null) => void;
@@ -119,6 +120,8 @@ export interface ExportWorkflowModel {
 }
 
 export interface ExportDialogModel {
+  exportJobs: ExportJobStore;
+  projectId: string;
   tab: ExportTab;
   setTab: Dispatch<SetStateAction<ExportTab>>;
   video: ExportVideoSettings;
@@ -200,7 +203,11 @@ export function useExportDialogModel({ state, project, projectId, projectName, e
   onClose: () => void;
 }): ExportDialogModel {
   const t = useT();
-  const [tab, setTab] = useState<ExportTab>('video');
+  const [tab, setTab] = useState<ExportTab>(() => {
+    const jobs = exportJobs.getSnapshot().jobs;
+    const id = initialExportDialogJobId(jobs);
+    return jobs.find(job => job.id === id)?.tab ?? 'video';
+  });
   const qualityMode = useSyncExternalStore(subscribeQualityMode, getQualityMode, getQualityMode);
   const video = useVideoSettings(state, qualityMode);
   const subtitles = useSubtitleSettings(state);
@@ -229,7 +236,7 @@ export function useExportDialogModel({ state, project, projectId, projectName, e
     || (tab === 'mg' && mgItems.length === 0);
   return {
     tab, setTab, video, subtitles, nleFormat, setNleFormat, includeMg, setIncludeMg,
-    mgItems, base, outputName: name, videoSummary, workflow, disabled,
+    mgItems, base, projectId, exportJobs, outputName: name, videoSummary, workflow, disabled,
     qualityMode, setQualityMode,
   };
 }

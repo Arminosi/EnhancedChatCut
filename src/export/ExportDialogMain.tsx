@@ -39,7 +39,7 @@ function BackgroundExportJobs({ model }: { model: ExportDialogModel }) {
   const { jobs, selectedJobId, viewJob, cancelJob } = model.workflow;
   if (jobs.length === 0) return null;
   return (
-    <section className="cc-export-progress" aria-label={t('后台导出任务')}>
+    <section className="cc-export-progress" style={{maxHeight:120,overflowY:'auto'}} aria-label={t('后台导出任务')}>
       <div className="cc-export-progress-head">
         <strong>{t('后台导出')}</strong>
         <span>{jobs.length}</span>
@@ -50,11 +50,12 @@ function BackgroundExportJobs({ model }: { model: ExportDialogModel }) {
           || job.progress.phase === 'cancelled';
         return (
           <div className="cc-export-progress-meta" key={job.id}>
-            <button type="button" onClick={() => viewJob(job.id)}
+            <button type="button" onClick={() => { model.setTab(job.tab ?? 'video'); viewJob(job.id); }}
               aria-pressed={selectedJobId === job.id}>
-              {job.label} · {job.progress.phase} · {job.progress.percent}%
+              {job.label} · {job.draft ? (terminal ? job.error ? '未完成' : '已保存' : job.progress.detail ?? '准备中')
+                : job.progress.phase + ' · ' + job.progress.percent + '%'}
             </button>
-            {!terminal && (
+            {!terminal && !job.draft && (
               <button type="button" onClick={() => cancelJob(job.id)}>{t('取消')}</button>
             )}
           </div>
@@ -108,7 +109,7 @@ export function ExportDialogMain({ state, project, model }: { state: TimelineSta
       <div className="cc-export-content" role="tabpanel" id={`cc-export-content-${model.tab}`}
         aria-labelledby={`cc-export-tab-${model.tab}`}>
         <ExportTabContent
-          tab={model.tab} state={state} project={project} video={model.video} subtitles={model.subtitles}
+          exportJobs={model.exportJobs} viewJob={model.workflow.viewJob} tab={model.tab} state={state} project={project} projectId={model.projectId} video={model.video} subtitles={model.subtitles}
           busy={!!workflow.busy} enabled={workflow.autoQaEnabled} qa={workflow.qa}
           qualityMode={model.qualityMode} setQualityMode={model.setQualityMode}
           onToggle={workflow.toggleAutoQa} nleFormat={model.nleFormat}
@@ -122,8 +123,8 @@ export function ExportDialogMain({ state, project, model }: { state: TimelineSta
         <ExportDestinationBar busy={!!workflow.busy} choosing={workflow.choosingDestination}
           destination={workflow.destination} onChoose={workflow.chooseDestination} />
       )}
-      <ExportFooter tab={model.tab} outputName={model.outputName} videoSummary={model.videoSummary}
-        disabled={model.disabled} workflow={workflow} />
+      {model.tab !== 'jianying' && <ExportFooter tab={model.tab} outputName={model.outputName} videoSummary={model.videoSummary}
+        disabled={model.disabled} workflow={workflow} />}
     </main>
   );
 }

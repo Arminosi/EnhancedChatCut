@@ -145,7 +145,7 @@ export function initialExportDialogJobId(jobs: readonly BackgroundExportJob[]): 
   const active = jobs.findLast((job) => !['completed', 'failed', 'cancelled'].includes(job.progress.phase));
   if (active) return active.id;
   const latest = jobs.at(-1);
-  return latest?.progress.phase === 'completed' ? null : latest?.id ?? null;
+  return latest?.progress.phase === 'completed' && !latest.draft ? null : latest?.id ?? null;
 }
 
 function recoveredServerRenderId(jobId: string | null): string | null {
@@ -211,6 +211,7 @@ export function useExportWorkflow(options: UseExportWorkflowOptions, exportJobs:
     }
     const capturedDestination = destinationState.destination;
     const jobId = exportJobs.start({
+      tab: capturedOptions.tab,
       label: filename,
       targetPath,
       async execute({ signal, setters }) {
@@ -283,9 +284,9 @@ export function useExportWorkflow(options: UseExportWorkflowOptions, exportJobs:
     progress: state.progress,
     qa: state.qa,
     renderEngine: state.renderEngine,
-    resetFeedback: () => {
+    resetFeedback: (tab?: UseExportWorkflowOptions['tab']) => {
       setSetupError(null);
-      setViewedJobId(null);
+      setViewedJobId(tab ? initialExportDialogJobId(jobSnapshot.jobs.filter(j=>(j.tab ?? 'video')===tab)) : null);
     },
     run,
     selectedJobId: viewedJobId,

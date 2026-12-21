@@ -1,3 +1,4 @@
+import { nativeBinding, nativeSource, saveNative } from '../../jianying/incremental';
 import type { AgentContext } from '../context';
 import type { AgentToolSchema } from '../tool-schema';
 import { jianyingDraftPayload, type JianyingDraftPayload } from '../../export/jianyingDraftRequest';
@@ -8,12 +9,12 @@ export const JIANYING_EXPORT_TOOL_NAME = 'export_jianying_draft';
 
 export const jianyingExportToolSchema: AgentToolSchema = {
   name: JIANYING_EXPORT_TOOL_NAME,
-  description: 'Export the current timeline as a CapCut/JianYing draft (via capcut-cli). The draft appears in the CapCut/JianYing project list; open it there to review and render. Only call this when the user explicitly confirms the export.',
+  description: 'Incrementally save to the linked JianYing draft. Only the first export of an ordinary timeline creates a draft. The draft appears in the CapCut/JianYing project list; open it there to review and render. Only call this when the user explicitly confirms the export.',
   input_schema: {
     type: 'object',
     properties: {
       draftName: { type: 'string', description: 'Draft name shown in CapCut/JianYing. Defaults to a timestamped name.' },
-      draftsDir: { type: 'string', description: 'Optional draft store directory override (defaults to the CapCut store).' },
+      draftsDir: { type: 'string', description: 'Optional draft store directory override (first export only, defaults to JianYing).' },
     },
     additionalProperties: false,
   },
@@ -28,6 +29,8 @@ export interface JianyingExportResponse {
   addedAudios?: number;
   captions?: number;
   titles?: number;
+  mode?: string;
+  changes?: number;
   warnings?: string[];
 }
 
@@ -39,10 +42,14 @@ export interface JianyingExportBody extends JianyingDraftPayload {
 /** The exporter request body, built from the draft project (shared by both hosts
  * and, through jianyingDraftPayload, by the export dialog). */
 export function jianyingExportBody(args: Args, ctx: AgentContext): JianyingExportBody {
+  const doc = ctx.getDoc();
+  if (nativeSource(doc)) throw Error('关联剪映工程请在桌面端增量提交，不支持离线重建。');
+  const id = ctx.getProjectId?.();
   return {
+    ...(id ? {store: 'jianying' as const} : {}),
     draftName: typeof args.draftName === 'string' && args.draftName.trim() ? String(args.draftName).trim().slice(0, 60) : '',
     draftsDir: typeof args.draftsDir === 'string' && args.draftsDir.trim() ? String(args.draftsDir).trim() : '',
-    ...jianyingDraftPayload(ctx.getDoc()),
+    ...jianyingDraftPayload(doc, id),
   };
 }
 
@@ -62,6 +69,7 @@ export function jianyingExportOutcome(
     addedAudios: data.addedAudios,
     captions: data.captions,
     ...(data.titles ? { titles: data.titles } : {}),
+    ...(data.mode ? {mode: data.mode, changes: data.changes} : {}),
     warnings: data.warnings ?? [],
     note: 'Draft written to the CapCut/JianYing store. Restart CapCut/JianYing if the project list does not refresh.',
   };
@@ -69,6 +77,11 @@ export function jianyingExportOutcome(
 
 export async function execJianyingExport(name: string, args: Args, ctx: AgentContext): Promise<unknown> {
   if (name !== JIANYING_EXPORT_TOOL_NAME) return undefined;
+  const project = ctx.getProjectId?.() ?? '';
+  const doc = ctx.getDoc();
+  const link = await nativeBinding(project, doc);
+  if (link) return saveNative(project, doc, link);
+  if ((ctx.getProjectId?.() ?? '') !== project) throw Error('工程已切换，请重试');
   const response = await fetch('/api/external-agent/jianying-export', {
     method: 'POST',
     headers: { 'content-type': 'application/json' },

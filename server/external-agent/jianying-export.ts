@@ -33,6 +33,8 @@ export interface JianyingExportClip {
   volume?: number;
   name?: string;
   trackName?: string;
+  key?: string;
+  lane?: string;
   layer?: number;
   graphic?: { item: TimelineItem; width: number; height: number; fit?: AspectFit };
 }
@@ -44,12 +46,17 @@ export interface JianyingExportCaption {
   endMs: number;
   text: string;
   trackName?: string;
+  key?: string;
+  lane?: string;
 }
 
 /** An app whose default draft store the server knows on its own platform. */
 export type JianyingDraftStoreName = 'capcut' | 'jianying';
 
 export interface JianyingExportRequest {
+  projectId?: string;
+  timelineId?: string;
+  linked?: boolean;
   draftName?: string;
   fps: number;
   width?: number;
@@ -66,7 +73,8 @@ export interface JianyingExportRequest {
 export type CapcutRunner = (args: string[]) => Promise<unknown>;
 
 export interface JianyingExportOptions {
-  /** Verification seams for the subprocess and fresh draft mirrors. */
+  stage?: { folder?: string };
+  onPlaced?: (count:number)=>void;
   run?: CapcutRunner;
   finalizeText?: typeof finalizeTextTracks;
   probeDuration?: (file: string) => Promise<number | null>;
@@ -96,7 +104,7 @@ export interface JianyingExportResult {
  * Windows, where HOME is usually unset, and under ~/Movies on macOS (and, with
  * no desktop app to follow, on Linux too).
  */
-function defaultDraftStore(
+export function defaultDraftStore(
   store: JianyingDraftStoreName,
   platform: NodeJS.Platform,
   env: NodeJS.ProcessEnv,
@@ -124,7 +132,7 @@ const WINDOWS_RESERVED_NAME = /^(?:con|prn|aux|nul|com[0-9¹²³]|lpt[0-9¹²³]
  * through \\?\ paths, but Win32 path parsing (CapCut, JianYing, Explorer)
  * drops a trailing dot or space and maps device names, so the draft would not
  * open. Trim after the length cut, which can end on a space. */
-function windowsFolderName(name: string): string {
+export function windowsFolderName(name: string): string {
   const folder = sanitizeFileName(name, '').slice(0, 60).replace(/[. ]+$/, '');
   return WINDOWS_RESERVED_NAME.test(folder) ? `_${folder}` : folder;
 }
@@ -253,18 +261,8 @@ interface CapcutOutput {
   segment_id?: unknown;
 }
 
-/**
- * Add one clip, then move its segment onto the clip's source window.
- *
- * add-video / add-audio place a segment that reads its file from 0, and the
- * duration they take also becomes the material's duration. CapCut plays a
- * segment whose source range runs past its material's duration from 0 whatever
- * start was written (capcut-cli lint: source-range-exceeds-material), so a
- * trimmed or retimed clip is added with its source END as that duration. Then
- * `speed` (keeps the timeline duration, rescales the source span) and last
- * `trim` (sets the source span, derives timeline duration = span / speed).
- * The reverse order would let `speed` rescale the span `trim` just set.
- */
+// Place through the end of the requested source window so the material is
+// long enough. Apply speed before trim since speed rescales the source span.
 async function addClip(
   run: CapcutRunner,
   command: 'add-video' | 'add-audio',
@@ -327,14 +325,7 @@ function layerOrder(a: JianyingExportClip, b: JianyingExportClip): number {
   return (a.layer ?? 0) - (b.layer ?? 0);
 }
 
-/**
- * Build a CapCut/JianYing draft from an OpenChatCut timeline using capcut-cli.
- * `init` creates an empty draft; every clip is then added at its timeline
- * position and trimmed to its source window (kept inside its file's probed
- * duration), video first, then audio and captions. (`quickstart --video` always
- * placed its whole file at 0 and reported no segment id, so the first clip could
- * not be positioned or trimmed.)
- */
+// Build a new draft or only the changed segments for an incremental merge.
 export async function exportJianyingDraft(
   raw: Partial<JianyingExportRequest>,
   options: JianyingExportOptions = {},
@@ -371,7 +362,7 @@ async function writeDraft(
   const videos = request.items.filter((item) => isVideoKind(item.kind));
   const graphics = request.items.filter((item) => item.kind === 'graphic');
   const audios = request.items.filter((item) => isAudioKind(item.kind));
-  if (videos.length === 0 && graphics.length === 0) {
+  if (!options.stage && videos.length === 0 && graphics.length === 0) {
     return { ok: false, draftName: '', draftPath: '', addedVideos: 0, addedAudios: 0, captions: 0, warnings, error: 'timeline has no video clips to export' };
   }
   const resolved = videos.map((clip) => ({ clip, file: resolveMediaPath(clip.src) }));
@@ -401,7 +392,7 @@ async function writeDraft(
       warnings.push(`${clip.name ?? 'Graphic'}: ${error instanceof Error ? error.message : 'graphic render failed'}`);
     }
   }
-  if (resolved.length === 0) {
+  if (!options.stage && resolved.length === 0) {
     return { ok: false, draftName: '', draftPath: '', addedVideos: 0, addedAudios: 0, captions: 0, warnings, error: warnings.join('; ') || 'No graphics could be rendered' };
   }
   resolved.sort((a, b) => layerOrder(a.clip, b.clip));
@@ -428,7 +419,7 @@ async function writeDraft(
     '--bg-color', '#000000', '--bg-alpha', '0.8', '--bg-style', '1',
     '--bg-round-radius', '0.1', '--bg-width', '0.14', '--bg-height', '0.14',
   ] : [];
-  const created = await run(['init', draftName, ...canvas, ...storeFlags]) as { ok?: boolean; draft_path?: string; error?: string };
+  const created = options.stage?.folder ? {ok:true, draft_path:options.stage.folder} : await run(['init', draftName, ...canvas, ...storeFlags]) as { ok?: boolean; draft_path?: string; error?: string };
   if (!created?.ok || !created.draft_path) {
     return { ok: false, draftName, draftPath: '', addedVideos: 0, addedAudios: 0, captions: 0, warnings, error: created?.error || 'capcut-cli init failed' };
   }
@@ -457,6 +448,7 @@ async function writeDraft(
     }
     const outcome = await addClip(run, command, draftPath, file, timing, storeFlags, clip);
     if (outcome.warning) warnings.push(outcome.warning);
+    if(outcome.added) options.onPlaced?.(1);
     return outcome.added;
   };
   let addedVideos = 0;
@@ -485,6 +477,7 @@ async function writeDraft(
         if (!result?.ok) throw Error(result?.error || 'import-srt failed');
         lanes.push({ first: result.first?.id ?? '', last: result.last?.id ?? '', hidden: cues.map(c => !!c.hidden),
           kind, group: 'import_' + randomUUID().replaceAll('-', '').slice(0, 12) });
+        options.onPlaced?.(cues.length);
         if (kind === 'text') titles += cues.length;
         else captions += cues.length;
       } finally {

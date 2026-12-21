@@ -1,3 +1,4 @@
+import { bindingChanged } from './incremental';
 import {snapshotClips} from './sync';
 import {Tools} from './Tools';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
@@ -204,7 +205,16 @@ export function JianyingReview({ project, doc, apply }: { project: string; doc: 
     setOpen(false);
     setError('');
     api?.binding(project).then(b => { if (alive) setBinding(b); }).catch(e => { if (alive) setError(message(e)); });
-    return () => { alive = false; };
+    const updated = (event: Event) => {
+      const data = (event as CustomEvent).detail;
+      if (data.project !== project) return;
+      alive = false;
+      setBinding(data.binding);
+      setPicked(null);
+      setError('');
+    };
+    window.addEventListener(bindingChanged, updated);
+    return () => { alive = false; window.removeEventListener(bindingChanged, updated); };
   }, [api, project]);
   const { changes, skipped } = useMemo(() => binding ? review(doc, binding) : { changes: [], skipped: [] }, [doc, binding]);
   const chosen = picked ?? new Set(changes.slice(0, binding?.clips?512:32).map(c => c.id));

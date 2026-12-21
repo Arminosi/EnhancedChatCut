@@ -28,7 +28,7 @@ export function jianyingStoreHint(windows: boolean): string {
 }
 
 export const DEFAULT_JIANYING_DRAFT_PREFERENCE: JianYingDraftPreference = {
-  store: 'capcut',
+  store: 'jianying',
   customDir: '',
   draftName: '',
 };
@@ -37,7 +37,7 @@ export function loadJianYingDraftPreference(): JianYingDraftPreference {
   try {
     const parsed = JSON.parse(globalThis.localStorage?.getItem(STORAGE_KEY) ?? 'null') as Partial<JianYingDraftPreference> | null;
     return {
-      store: parsed?.store === 'jianying' || parsed?.store === 'custom' ? parsed.store : 'capcut',
+      store: parsed?.store === 'capcut' || parsed?.store === 'custom' ? parsed.store : 'jianying',
       customDir: typeof parsed?.customDir === 'string' ? parsed.customDir : '',
       draftName: typeof parsed?.draftName === 'string' ? parsed.draftName : '',
     };

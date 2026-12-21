@@ -437,3 +437,42 @@ await verifyNormalArtifactExport();
 await verifyAgentExportTracking();
 
 console.log('background export store verification passed');
+
+// Routes remount the editor. Keep this project's in-flight draft job, not
+// another project's progress, and never run a second submit for the same draft.
+{
+  const { projectExportJobs } = await import('./backgroundExportStore');
+  const { draftJob } = await import('./jianyingExportJob');
+  const { initialExportDialogJobId } = await import('./useExportWorkflow');
+  const jobs = projectExportJobs('draft-A');
+  const gate = deferred();
+  let submits = 0;
+  const start = () => jobs.start({
+    tab: 'jianying', label: '剪映', targetPath: null,
+    draft: { timeline: 'main', native: true, name: 'A', store: 'jianying', customDir: '' },
+    async execute({ setters }) {
+      submits++;
+      setters.setProgress(p => p && { ...p, phase:'preparing', detail:'保存中' });
+      await gate.promise;
+      setters.setProgress(p => p && { ...p, phase:'completed', percent:100,
+        draftResult:{draftName:'linked', changes:1, mode:'updated'} });
+      setters.setBusy(null);
+    },
+  });
+  const id = start();
+  await Promise.resolve();
+  assert.equal(projectExportJobs('draft-B').getActiveCount(),0);
+  const restored = projectExportJobs('draft-A');
+  assert.equal(restored.getActiveCount(),1);
+  assert.equal(initialExportDialogJobId(restored.getSnapshot().jobs),id);
+  assert.equal(draftJob(restored.getSnapshot().jobs,'child')?.progress.detail,'保存中');
+  assert.equal(restored.cancel(id),false);
+  assert.equal(start(),id);
+  gate.resolve();
+  await Promise.resolve();
+  assert.equal(submits,1);
+  assert.equal(restored.getActiveCount(),0);
+  assert.equal(draftJob(restored.getSnapshot().jobs,'main')?.progress.draftResult?.draftName,'linked');
+  assert.equal(initialExportDialogJobId(restored.getSnapshot().jobs),id);
+  console.log('PASS · project navigation retains draft progress and completion, with one submission');
+}

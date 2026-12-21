@@ -60,7 +60,7 @@
     },
     {
       "name": "export_jianying_draft",
-      "description": "Export the current timeline as a CapCut/JianYing draft (via capcut-cli). The draft appears in the CapCut/JianYing project list; open it there to review and render. Only call this when the user explicitly confirms the export.",
+      "description": "Incrementally save to the linked JianYing draft. Only the first export of an ordinary timeline creates a draft. The draft appears in the CapCut/JianYing project list; open it there to review and render. Only call this when the user explicitly confirms the export.",
       "input_schema": {
         "type": "object",
         "properties": {
@@ -70,7 +70,7 @@
           },
           "draftsDir": {
             "type": "string",
-            "description": "Optional draft store directory override (defaults to the CapCut store)."
+            "description": "Optional draft store directory override (first export only, defaults to JianYing)."
           }
         },
         "additionalProperties": false

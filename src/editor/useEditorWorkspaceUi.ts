@@ -13,7 +13,7 @@ import type { PlayerRef } from '@remotion/player';
 import type { AgentReference } from '../agent/context';
 import { refreshVisualAnalysis } from '../agent/progress/visual-analysis-jobs';
 import {
-  createExportJobStore,
+  projectExportJobs,
   type ExportJobStore,
 } from '../export/backgroundExportStore';
 import { subscribeAgentExportJobs } from '../export/agentExportTracking';
@@ -154,7 +154,7 @@ function useExportJobs(
   commands: EditorCommands,
   docRef: RefObject<ProjectDoc>,
 ): [ExportJobStore, number] {
-  const exportJobs = useMemo(() => createExportJobStore(), []);
+  const exportJobs = useMemo(() => projectExportJobs(projectId), [projectId]);
   const activeExportJobs = useSyncExternalStore(
     exportJobs.subscribeActive,
     exportJobs.getActiveCount,

@@ -18,11 +18,11 @@ export function ExportDialog({ state, project, projectId, projectName, exportJob
   const model = useExportDialogModel({ state, project, projectId, projectName, exportJobs, onClose });
   const selectTab = (tab: ExportTab) => {
     model.setTab(tab);
-    model.workflow.resetFeedback();
+    model.workflow.resetFeedback(tab);
   };
   return (
     <ExportDialogShell base={model.base} state={state} onClose={onClose}>
-      <ExportSidebar tab={model.tab} busy={!!model.workflow.busy} onTabChange={selectTab} />
+      <ExportSidebar tab={model.tab} busy={!!model.workflow.busy && !model.workflow.selectedJobId} onTabChange={selectTab} />
       <ExportDialogMain state={state} project={project} model={model} />
     </ExportDialogShell>
   );

@@ -2,6 +2,7 @@ import type {
   ExportEngineInfo,
   ExportEngineReason,
   ExportProgress,
+  ExportTab,
   ExportQaUiState,
   RenderEngine,
   StateSetter,
@@ -12,7 +13,11 @@ import {
   type ExportFailure,
 } from './exportFailure';
 
-export interface BackgroundExportJob {
+interface ExportContext {
+  tab?: ExportTab;
+  draft?: {timeline: string; native: boolean; name: string; store: 'capcut'|'jianying'|'custom'; customDir: string};
+}
+export interface BackgroundExportJob extends ExportContext {
   id: string;
   label: string;
   targetPath: string | null;
@@ -53,7 +58,7 @@ export interface BackgroundExportExecution {
   setters: BackgroundExportJobSetters;
 }
 
-export interface StartBackgroundExport {
+export interface StartBackgroundExport extends ExportContext {
   label: string;
   targetPath: string | null;
   execute(execution: BackgroundExportExecution): Promise<void>;
@@ -190,6 +195,8 @@ export function createExportJobStore(now: () => number = Date.now): ExportJobSto
     const job: BackgroundExportJob = Object.freeze({
       id,
       label: input.label,
+      ...(input.tab ? {tab:input.tab} : {}),
+      ...(input.draft ? {draft:input.draft} : {}),
       targetPath: input.targetPath,
       createdAt: startedAt,
       updatedAt: startedAt,
@@ -230,7 +237,10 @@ export function createExportJobStore(now: () => number = Date.now): ExportJobSto
       return () => activeListeners.delete(listener);
     },
     start(input) {
-      const existing = input.targetPath
+      const existing = input.draft
+        ? snapshot.jobs.find(job => job.draft && !TERMINAL_PHASE[job.progress.phase] &&
+          (job.draft.native || job.draft.timeline === input.draft!.timeline))
+        : input.targetPath
         ? snapshot.jobs.find((job) => job.targetPath === input.targetPath && !TERMINAL_PHASE[job.progress.phase])
         : undefined;
       if (existing) return existing.id;
@@ -243,7 +253,7 @@ export function createExportJobStore(now: () => number = Date.now): ExportJobSto
     },
     cancel(jobId) {
       const controller = controllers.get(jobId);
-      if (committedJobs.has(jobId)) return false;
+      if (committedJobs.has(jobId) || snapshot.jobs.find(j=>j.id===jobId)?.draft) return false;
       if (!controller || controller.signal.aborted) return false;
       controller.abort(new DOMException('Export cancelled', 'AbortError'));
       if (committingJobs.has(jobId)) {
@@ -261,4 +271,18 @@ export function createExportJobStore(now: () => number = Date.now): ExportJobSto
 
 export function countActiveExportJobs(snapshot: BackgroundExportSnapshot): number {
   return snapshot.jobs.filter((job) => !TERMINAL_PHASE[job.progress.phase]).length;
+}
+
+// Editor routes unmount on navigation. Keep live jobs and a bounded set of
+// recent project histories for the lifetime of this renderer.
+const projects = new Map<string,ExportJobStore>();
+export function projectExportJobs(projectId: string): ExportJobStore {
+  const store = projects.get(projectId) ?? createExportJobStore();
+  projects.delete(projectId);
+  projects.set(projectId,store);
+  for (const [id,other] of projects) {
+    if (projects.size <= 16) break;
+    if (id !== projectId && !other.getActiveCount()) projects.delete(id);
+  }
+  return store;
 }
