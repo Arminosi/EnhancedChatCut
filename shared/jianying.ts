@@ -108,6 +108,7 @@ export interface ClipState {
 }
 export interface Edit { id:string; sequence:string; fields:Record<string,unknown>; remove?:boolean; clone?:string }
 export interface Binding {
+  publication?: { name?: string; error?: string };
   clips?:ClipState[];
   name: string;
   timeline: string;
@@ -124,6 +125,7 @@ export interface JianyingApi {
   binding(project: string): Promise<Binding | null>;
   commit(project: string, revision: string, edits: Change[]): Promise<Binding | null>;
   rollback(project: string, revision: string): Promise<Binding | null>;
+  publish(project: string, revision: string): Promise<Binding | null>;
   reveal(project: string): Promise<void>;
 }
 export function mediaKind(kind: string) {

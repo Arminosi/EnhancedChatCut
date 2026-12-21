@@ -68,6 +68,25 @@ export function bridge(home: string, resources?: string) {
         throw new Error(error.stderr?.slice(-500) || '无法创建工作副本，请关闭草稿并检查版本。');
       }
     },
+    async publish(library: string, name: string, revision: string): Promise<string> {
+      try {
+        const { stdout } = await run(command, ['publish-copy', '--', library, name, revision],
+          { env, timeout: 180_000, maxBuffer: 1024 * 1024 });
+        const result = JSON.parse(stdout);
+        if (result.revision !== revision || typeof result.name !== 'string') throw Error('草稿库回读失败');
+        return result.name;
+      } catch (error) {
+        const stderr = (error as {stderr?: string}).stderr;
+        if (stderr) {
+          let detail;
+          try { detail = JSON.parse(stderr); } catch { /* legacy Bridge */ }
+          if (detail?.error === 'DRAFT_BUSY') throw Error('请关闭剪映中的副本后重试');
+          if (detail?.reason) throw Error(detail.reason);
+          throw Error('请检查剪映组件及草稿库写入权限');
+        }
+        throw error;
+      }
+    },
     async manifest(revision: string): Promise<Layout | undefined> {
       try {
         const { stdout } = await run(command, ['editor-manifest'], { env, timeout: 60000, maxBuffer: 32 * 1024 * 1024 });

@@ -38,6 +38,10 @@ def main():
     fork.add_argument("source", type=Path)
     fork.add_argument("destination", type=Path)
     fork.add_argument("--media", type=Path, required=True)
+    publish = sub.add_parser("publish-copy")
+    publish.add_argument("library", type=Path)
+    publish.add_argument("name")
+    publish.add_argument("revision")
     sub.add_parser("plan").add_argument("request", type=Path)
     for cmd in ("apply", "rollback", "recover"):
         sub.add_parser(cmd).add_argument("id")
@@ -111,7 +115,11 @@ def main():
             data = host_check()
         else:
             c = config()
-            if args.cmd == "editor-manifest":
+            if args.cmd == "publish-copy":
+                from .library import publish_copy
+
+                data = publish_copy(c, args.library, args.name, args.revision)
+            elif args.cmd == "editor-manifest":
                 from .editor_manifest import editor_manifest
 
                 data = editor_manifest(c)

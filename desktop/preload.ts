@@ -149,6 +149,7 @@ const api: OpenChatCutDesktopApi = {
     binding: (...args) => ipcRenderer.invoke('enhanced:jianying:binding', ...args),
     commit: (...args) => ipcRenderer.invoke('enhanced:jianying:commit', ...args),
     rollback: (...args) => ipcRenderer.invoke('enhanced:jianying:rollback', ...args),
+    publish: (...args) => ipcRenderer.invoke('enhanced:jianying:publish', ...args),
     reveal: (...args) => ipcRenderer.invoke('enhanced:jianying:reveal', ...args),
   },
   getPathForFile: (file) => webUtils.getPathForFile(file) || undefined,

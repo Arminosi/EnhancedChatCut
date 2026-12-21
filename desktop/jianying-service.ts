@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, writeFile, lstat } from 'node:fs/promises';
-import { join, basename } from 'node:path';
+import { join, basename, dirname } from 'node:path';
 import { matchMedia, addMediaDirectory, referenceMedia } from './jianying-media.ts';
 import { bridge } from './jianying-client.ts';
 import { operation, mediaKind, type Binding, type Change, type JianyingApi, type Source, type Segment } from '../shared/jianying.ts';
@@ -8,6 +8,7 @@ import { operation, mediaKind, type Binding, type Change, type JianyingApi, type
 interface Host {
   resources?: string;
   root: string;
+  library: string;
   select(): Promise<{ source: string; media: string } | null>;
   approveMedia?(files:string[]): Promise<boolean>;
   addFolder?(): Promise<string | undefined>;
@@ -15,8 +16,8 @@ interface Host {
   importFile(path: string, name: string): Promise<{ src: string; contentHash: string }>;
   reveal(path: string): Promise<void>;
 }
-interface RecordFile { token: string; binding: Binding; previous?: Segment[]; previousClips?:Binding["clips"] }
-interface Pending { source: Source; paths: Map<string,string> }
+interface RecordFile { library?: string; token: string; binding: Binding; previous?: Segment[]; previousClips?:Binding["clips"] }
+interface Pending { library: string; source: Source; paths: Map<string,string> }
 function id(value: string) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(value)) throw new Error('无效的工程标识');
   return value;
@@ -49,6 +50,27 @@ export function createJianyingService(host: Host): JianyingApi {
     const p = pending.get(token);
     if (!p) throw new Error('导入会话已过期，请重新选择草稿');
     return p;
+  }
+  async function save(project: string, record: RecordFile) {
+    const tmp = file(project) + '.' + randomUUID();
+    await writeFile(tmp, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+    await rename(tmp, file(project));
+  }
+  // The local transaction is durable before the library is touched. A failed
+  // publication can be retried without replaying the transaction.
+  async function publish(project: string, record: RecordFile) {
+    const { token, binding } = record;
+    const library = record.library ?? host.library;
+    try {
+      await mkdir(library, { recursive: true });
+      const name = await clientFor(token).publish(library, binding.name, binding.snapshot.revision);
+      if (!name || basename(name) !== name || name === '.' || name === '..') throw Error('无效草稿名称');
+      binding.publication = { name };
+    } catch (error) {
+      binding.publication = { ...binding.publication, error: error instanceof Error ? error.message : '草稿库同步失败' };
+    }
+    await save(project, record);
+    return binding;
   }
   const busy = new Set<string>();
   async function update(project: string, revision: string, edits?: Change[]) {
@@ -115,7 +137,8 @@ export function createJianyingService(host: Host): JianyingApi {
         }
         if (!transaction || !expected) throw new Error('没有可用的事务');
         if (!await host.confirm((rollback ? '回滚' : '更新') + '「' + binding.name + '」的工作副本？',
-          join(home(token), 'draft') + '\n\n' + detail)) return null;
+          '仅修改工作副本，并同步到剪映草稿库。原稿保持不变。\n' +
+          (record.library ?? host.library) + '\n\n' + detail)) return null;
         const check = await client.call<{revision:string}>('project.summary');
         if (check.revision !== revision) throw new Error('确认期间工作副本已被修改');
         // Never retry an uncertain commit. Bridge history is authoritative.
@@ -153,10 +176,9 @@ export function createJianyingService(host: Host): JianyingApi {
         record.previous = rollback ? undefined : snapshot.segments;
         binding.last = rollback ? undefined : transaction;
         binding.snapshot = after;
-        const tmp = file(project) + '.' + randomUUID();
-        await writeFile(tmp, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
-        await rename(tmp, file(project));
-        return binding;
+        binding.publication = { ...binding.publication, error: '工作副本已保存，草稿库同步待完成' };
+        await save(project, record);
+        return publish(project, record);
       });
     } finally { busy.delete(project); }
   }
@@ -182,7 +204,9 @@ export function createJianyingService(host: Host): JianyingApi {
         return { token, name: basename(dirs.source), snapshot, files, suggestions, layout };
       });
       pending.clear();
-      pending.set(token, { source, paths });
+      const parent = dirname(await realpath(dirs.source));
+      const library = basename(parent) === 'com.lveditor.draft' ? parent : host.library;
+      pending.set(token, { source, paths, library });
       return source;
     },
     async addFolder(token) {
@@ -227,7 +251,7 @@ export function createJianyingService(host: Host): JianyingApi {
     },
     async attach(token, project, timeline, links, clips) {
       // Consume the import ticket before any I/O to prevent double binding.
-      const { source: { name, snapshot, layout } } = staged(token);
+      const { source: { name, snapshot, layout }, library } = staged(token);
       if(clips && layout)for(const c of clips){
         const t=c.sequence==='main'?layout.main:layout.children[c.sequence];
         const s=t?.segments.find(s=>s.id===c.id);
@@ -236,7 +260,7 @@ export function createJianyingService(host: Host): JianyingApi {
         c.exactEnd=c.exactStart+s.timeline_duration_us;
       }
       pending.delete(token);
-      await writeFile(file(project), JSON.stringify({ token, binding: { name, snapshot, timeline, links, clips } }),
+      await writeFile(file(project), JSON.stringify({ token, library, binding: { name, snapshot, timeline, links, clips } }),
         { flag: 'wx', mode: 0o600 });
     },
     async binding(project) {
@@ -248,6 +272,22 @@ export function createJianyingService(host: Host): JianyingApi {
       return update(p, r, edits);
     },
     rollback: (p, r) => update(p, r),
-    async reveal(project) { await host.reveal(join(home((await load(project)).token), 'draft')); },
+    async publish(project, revision) {
+      if (busy.has(project)) throw Error('正在更新此工作副本');
+      busy.add(project);
+      try {
+        const record = await load(project);
+        if (record.binding.snapshot.revision !== revision) throw Error('版本冲突，请重新打开工程');
+        if (!await host.confirm('同步「' + record.binding.name + '」到剪映草稿库？',
+          '仅同步已保存的工作副本，未提交的编辑不会写入。\n' + (record.library ?? host.library))) return null;
+        return await publish(project, record);
+      } finally { busy.delete(project); }
+    },
+    async reveal(project) {
+      const { binding, token, library } = await load(project);
+      const name = binding.publication?.name;
+      await host.reveal(name && name === basename(name) && !binding.publication?.error
+        ? join(library ?? host.library, name) : join(home(token), 'draft'));
+    },
   };
 }

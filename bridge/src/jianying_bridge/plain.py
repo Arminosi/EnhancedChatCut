@@ -264,7 +264,7 @@ def active_timeline_id(folder):
     return None
 
 
-def safe_copy(src, dst):
+def safe_copy(src, dst, *, library_target=None):
     src = Path(src).resolve(strict=True)
     dst = Path(dst).resolve()
     require(
@@ -319,12 +319,23 @@ def safe_copy(src, dst):
         "DRAFT_BUSY",
         "Source changed during copy",
     )
+    location = library_target or dst
+    if library_target:
+        # A library copy is a new local draft, not a second link to the original cloud entry.
+        import time
+        now = time.time_ns() // 1000
+        for key in list(meta):
+            if key.startswith("tm_draft_cloud_"):
+                meta[key] = "" if isinstance(meta[key], str) else 0
+        meta.update(draft_is_invisible=False, draft_cloud_sync=False, draft_cloud_last_action_download=False,
+                    cloud_package_completed_time="", tm_draft_removed=0, tm_draft_create=now, tm_draft_modified=now,
+                    tm_duration=info["duration_us"])
     ident = str(uuid.uuid4()).upper()
     meta.update(
         draft_id=ident,
-        draft_name=dst.name,
-        draft_fold_path=str(dst).replace("\\", "/") if meta_encrypted else str(dst),
-        draft_root_path=str(dst.parent),
+        draft_name=location.name,
+        draft_fold_path=str(location).replace("\\", "/") if meta_encrypted else str(location),
+        draft_root_path=str(location.parent),
     )
     meta_plain = json.dumps(meta, ensure_ascii=False, separators=(",", ":")).encode(
         "utf-8"
@@ -336,7 +347,7 @@ def safe_copy(src, dst):
     )
     (dst / "draft_meta_info.json").write_bytes(meta_out)
     HOME.mkdir(exist_ok=True, parents=True)
-    ticket(dst).write_text(ident, encoding="ascii")
+    ticket(location).write_text(ident, encoding="ascii")
     return dst
 
 

@@ -211,19 +211,21 @@ export function JianyingReview({ project, doc, apply }: { project: string; doc: 
   if (!api || (!binding && !error)) return null;
   const selected = changes.filter(c => chosen.has(c.id));
   const active = !!binding?.clips || doc.activeTimelineId === binding?.timeline;
-  async function run(action: 'commit' | 'rollback' | 'reveal') {
+  async function run(action: 'commit' | 'rollback' | 'reveal' | 'publish') {
     if (!binding || !api) return;
     setBusy(true);
     setError('');
     setResult('');
     try {
       if (action === 'reveal') return await api.reveal(project);
-      const next = action === 'rollback' ? await api.rollback(project, binding.snapshot.revision)
+      const next = action === 'publish' ? await api.publish(project, binding.snapshot.revision)
+        : action === 'rollback' ? await api.rollback(project, binding.snapshot.revision)
         : await api.commit(project, binding.snapshot.revision, selected.map(({id,value,edit,after}) => ({id,value,edit,after})));
       if (next) {
         setBinding(next);
         setPicked(null);
-        setResult(action === 'rollback' ? '工作副本已回滚，编辑器保留本地修改。' : '副本已更新，文件回读一致。请在剪映中另行核验。');
+        const status = action === 'rollback' ? '已回滚，编辑器保留本地修改。' : action === 'commit' ? '已提交。' : '';
+        setResult(status + (next.publication?.error ? '工作副本已保存，请重试同步。' : '已同步到剪映草稿库。'));
       }
     } catch (e) { setError(message(e)); }
     finally { setBusy(false); }
@@ -238,7 +240,12 @@ export function JianyingReview({ project, doc, apply }: { project: string; doc: 
       </>}
       title={'剪映工作副本 · ' + (binding?.name || '关联失败')} busy={busy} close={() => setOpen(false)}>
       {apply && <Tools doc={doc} apply={apply}/>}
-      <p>仅更新工作副本。可核对主时间线和子时间线的变更，移动或拆分时请同时选择相关片段。</p>
+      <p>提交和回滚会同步到剪映草稿库，原稿保持不变。移动或拆分时请同时选择相关片段。</p>
+      {binding?.publication?.name && <p>剪映草稿库 · {binding.publication.name}。如未显示，请重新打开剪映。</p>}
+      {binding?.publication?.error && <p role="alert">同步未完成 · {binding.publication.error}</p>}
+      <button disabled={busy || !active} onClick={() => run('publish')}>
+        {binding?.publication?.error ? '重试同步' : '同步已保存副本到剪映草稿库'}
+      </button>
       {changes.map(c => <label key={c.id} className="jy-row">
         <input type="checkbox" checked={chosen.has(c.id)} disabled={busy}
           onChange={() => { const next = new Set(chosen); if (!next.delete(c.id)) next.add(c.id); setPicked(next); }} />

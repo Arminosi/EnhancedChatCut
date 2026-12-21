@@ -156,6 +156,8 @@ function registerDesktopHandlers(trustedOrigin: string): void {
     // Packaged applications run their own helper. The data directory may change per profile.
     resources: app.isPackaged ? process.resourcesPath : undefined,
     root: join(app.getPath('userData'), 'JianyingWorkspaces'),
+    library: join(process.platform === 'win32' ? (process.env.LOCALAPPDATA || join(app.getPath('home'), 'AppData', 'Local'))
+      : app.getPath('videos'), 'JianyingPro', 'User Data', 'Projects', 'com.lveditor.draft'),
     async select() {
       const pick = async (title: string) => (await dialog.showOpenDialog({ title, properties: ['openDirectory'] })).filePaths[0];
       const source = await pick('选择剪映工程文件夹（请先关闭该工程）');
