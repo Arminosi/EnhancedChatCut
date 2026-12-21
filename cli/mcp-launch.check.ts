@@ -6,8 +6,8 @@ import {
 } from './mcp-launch.ts';
 
 assert.equal(
-  normalizeMcpUrl('http://127.0.0.1:5199'),
-  'http://127.0.0.1:5199/api/external-mcp/mcp',
+  normalizeMcpUrl('http://127.0.0.1:5200'),
+  'http://127.0.0.1:5200/api/external-mcp/mcp',
   'an origin gets the MCP route appended',
 );
 assert.equal(
@@ -15,20 +15,20 @@ assert.equal(
   'http://127.0.0.1:6200/api/external-mcp/mcp',
   'an explicit MCP path is kept',
 );
-assert.throws(() => normalizeMcpUrl('ftp://127.0.0.1:5199'), /http or https/);
+assert.throws(() => normalizeMcpUrl('ftp://127.0.0.1:5200'), /http or https/);
 assert.throws(() => normalizeMcpUrl('not a url'), /invalid MCP URL/);
 
 assert.deepEqual(
   mcpEndpointCandidates({ rememberedPort: 6001 }),
   [
     'http://127.0.0.1:6001/api/external-mcp/mcp',
-    'http://127.0.0.1:5199/api/external-mcp/mcp',
+    'http://127.0.0.1:5200/api/external-mcp/mcp',
   ],
   'the remembered fallback port is tried before the canonical port',
 );
 assert.deepEqual(
-  mcpEndpointCandidates({ rememberedPort: 5199 }),
-  ['http://127.0.0.1:5199/api/external-mcp/mcp'],
+  mcpEndpointCandidates({ rememberedPort: 5200 }),
+  ['http://127.0.0.1:5200/api/external-mcp/mcp'],
   'duplicate ports collapse to one candidate',
 );
 assert.deepEqual(
@@ -46,7 +46,7 @@ const repoPackage = JSON.stringify({
 
 // Platform app detection with an injected filesystem.
 {
-  const macPath = '/Applications/OpenChatCut.app/Contents/MacOS/OpenChatCut';
+  const macPath = '/Applications/EnhancedChatCut.app/Contents/MacOS/EnhancedChatCut';
   const mac = detectLaunchSpec({
     platform: 'darwin',
     homeDir: '/Users/test',
@@ -55,7 +55,7 @@ const repoPackage = JSON.stringify({
   });
   assert.equal(mac?.command, macPath);
   assert.deepEqual(mac?.args, []);
-  const winPath = 'C:\\Users\\test\\AppData\\Local\\Programs\\OpenChatCut\\OpenChatCut.exe';
+  const winPath = 'C:\\Users\\test\\AppData\\Local\\Programs\\EnhancedChatCut\\EnhancedChatCut.exe';
   const win = detectLaunchSpec({
     platform: 'win32',
     homeDir: 'C:\\Users\\test',
@@ -67,9 +67,9 @@ const repoPackage = JSON.stringify({
     platform: 'linux',
     homeDir: '/home/test',
     env: { PATH: '/usr/local/bin:/usr/bin' },
-    exists: (path) => path === '/usr/local/bin/openchatcut',
+    exists: (path) => path === '/usr/local/bin/enhancedchatcut',
   });
-  assert.equal(linux?.command, '/usr/local/bin/openchatcut');
+  assert.equal(linux?.command, '/usr/local/bin/enhancedchatcut');
 }
 
 // Development checkout detection: electron when built, otherwise the Vite dev
@@ -93,7 +93,7 @@ const repoPackage = JSON.stringify({
     exists: (path) => files.has(path),
     readFile: () => repoPackage,
   });
-  assert.equal(electron?.description, 'OpenChatCut development electron app');
+  assert.equal(electron?.description, 'EnhancedChatCut development electron app');
   assert.deepEqual(electron?.args, ['/repo/node_modules/electron/cli.js', '/repo/desktop-dist/main.mjs']);
   assert.equal(electron?.cwd, root);
   assert.equal(electron?.command, '/node');
@@ -107,7 +107,7 @@ const repoPackage = JSON.stringify({
     exists: (path) => files.has(path) && !path.includes('electron/cli.js'),
     readFile: () => repoPackage,
   });
-  assert.equal(vite?.description, 'OpenChatCut development server');
+  assert.equal(vite?.description, 'EnhancedChatCut development server');
   assert.deepEqual(vite?.args, [
     '/repo/node_modules/vite/bin/vite.js',
     '--config',

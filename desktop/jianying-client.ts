@@ -1,0 +1,73 @@
+import { execFile } from 'node:child_process';
+import { promisify } from 'node:util';
+import { join } from 'node:path';
+import { Client } from '@modelcontextprotocol/sdk/client/index.js';
+import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
+import type { Segment, Snapshot } from '../shared/jianying.ts';
+
+const run = promisify(execFile);
+export function bridge(home: string) {
+  const command = process.env.JYBRIDGE_BIN || 'jybridge';
+  const env = { ...getDefaultEnvironment(), JYBRIDGE_HOME: home, PYTHONUTF8: '1' };
+  const client = new Client({ name: 'enhanced-chat-cut', version: '1.0' });
+  async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
+    const result = await client.callTool({ name, arguments: args });
+    const first = Array.isArray(result.content) ? result.content[0] : null;
+    if (!first || first.type !== 'text' || result.isError) throw new Error('Bridge 请求失败 · ' + name);
+    const value = JSON.parse(first.text);
+    if (value.error) throw new Error(value.error + ' · ' + (value.reason ?? name));
+    return value;
+  }
+  async function read() {
+    const session = await call<{session_id:string; revision:string}>('session.connect');
+    const caps = await call<{file_edit:boolean; actions:Record<string,string[]>}>('session.capabilities');
+    const summary = await call<Omit<Snapshot,'segments'> & { segment_count:number; duration_us:number }>('project.summary');
+    if (!caps.file_edit || !summary.revision || summary.revision !== session.revision ||
+        session.session_id !== summary.session_id || !Number.isSafeInteger(summary.segment_count))
+      throw new Error('工作副本不可编辑或版本已变。请检查草稿版本和占用状态。');
+    const segments: Segment[] = [];
+    let cursor: number | null = 0;
+    do {
+      const page: { revision:string; items:Segment[]; cursor:number|null } = await call('timeline.query', {
+        start_us: 0, end_us: Math.max(1, summary.duration_us), limit: 100, cursor,
+      });
+      if (page.revision !== summary.revision || (page.cursor !== null && page.cursor <= cursor))
+        throw new Error('读取过程中工作副本已变化');
+      segments.push(...page.items);
+      cursor = page.cursor;
+    } while (cursor !== null);
+    if (segments.length !== summary.segment_count || new Set(segments.map(s => s.id)).size !== segments.length)
+      throw new Error('片段不完整或 ID 重复，已停止导入');
+    const { session_id, revision, fps, canvas, tracks } = summary;
+    return { snapshot: { session_id, revision, fps, canvas, tracks, segments }, actions: caps.actions };
+  }
+  return {
+    call, read,
+    async fork(source: string, media: string) {
+      try {
+        await run(command, ['fork', source, join(home, 'draft'), '--media', media],
+          { env, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
+      } catch (e) {
+        const error = e as { code?: string; stderr?: string };
+        if (error.code === 'ENOENT') throw new Error('找不到 jybridge。请设置 JYBRIDGE_BIN 后重新启动桌面端。');
+        throw new Error(error.stderr?.slice(-500) || '无法创建工作副本，请关闭草稿并检查版本。');
+      }
+    },
+    async files() {
+      const files: string[] = [];
+      let cursor: number | null = 0;
+      do {
+        const page: {filenames:string[];cursor:number|null} = await call('media.list', { cursor, limit: 100 });
+        files.push(...page.filenames);
+        cursor = page.cursor;
+      } while (cursor !== null);
+      return files;
+    },
+    async using<T>(fn: () => Promise<T>) {
+      try {
+        await client.connect(new StdioClientTransport({ command, args: ['serve'], env, stderr: 'ignore' }));
+        return await fn();
+      } finally { await client.close(); }
+    },
+  };
+}

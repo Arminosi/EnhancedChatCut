@@ -12,7 +12,7 @@ import { connectExternalClient, type ConnectCommand, type ConnectCommandRunner }
 
 const ENDPOINT = 'http://localhost:5199/api/external-mcp/mcp';
 const TOKEN = 'tok_AbC123-_xyz';
-const CODEX_ARGS = ['mcp', 'add', 'openchatcut', '--url', ENDPOINT, '--bearer-token-env-var', 'OPENCHATCUT_MCP_TOKEN'];
+const CODEX_ARGS = ['mcp', 'add', 'enhancedchatcut', '--url', ENDPOINT, '--bearer-token-env-var', 'ENHANCEDCHATCUT_MCP_TOKEN'];
 
 /** Records every command; `reply` decides each exit code (default: success). */
 function recordingRunner(
@@ -34,9 +34,9 @@ async function main(): Promise<void> {
     assert.equal(cursor.ok, true);
     assert.deepEqual(cursor.paths, ['~/.cursor/mcp.json']);
     const cursorConfig = JSON.parse(await readFile(path.join(home, '.cursor/mcp.json'), 'utf8'));
-    assert.equal(cursorConfig.mcpServers.openchatcut.type, 'http');
-    assert.equal(cursorConfig.mcpServers.openchatcut.url, ENDPOINT);
-    assert.equal(cursorConfig.mcpServers.openchatcut.headers.Authorization, `Bearer ${TOKEN}`);
+    assert.equal(cursorConfig.mcpServers.enhancedchatcut.type, 'http');
+    assert.equal(cursorConfig.mcpServers.enhancedchatcut.url, ENDPOINT);
+    assert.equal(cursorConfig.mcpServers.enhancedchatcut.headers.Authorization, `Bearer ${TOKEN}`);
 
     // 2. Idempotent reconnect and existing-server preservation.
     await writeFile(
@@ -47,7 +47,7 @@ async function main(): Promise<void> {
     assert.equal(again.ok, true);
     const merged = JSON.parse(await readFile(path.join(home, '.cursor/mcp.json'), 'utf8'));
     assert.equal(merged.mcpServers.other.command, 'other', 'existing server preserved');
-    assert.equal(merged.mcpServers.openchatcut.url, ENDPOINT, 'openchatcut rewritten');
+    assert.equal(merged.mcpServers.enhancedchatcut.url, ENDPOINT, 'enhancedchatcut rewritten');
 
     // 3. Invalid JSON is refused without touching the file.
     await writeFile(path.join(home, '.cursor/mcp.json'), '{broken');
@@ -66,24 +66,24 @@ async function main(): Promise<void> {
     assert.equal(ag.ok, true);
     const agConfig = JSON.parse(await readFile(path.join(home, '.gemini/antigravity/mcp_config.json'), 'utf8'));
     assert.equal(agConfig.mcpServers.keep.httpUrl, 'http://x');
-    assert.equal(agConfig.mcpServers.openchatcut.httpUrl, ENDPOINT);
-    assert.equal(agConfig.mcpServers.openchatcut.headers.Authorization, `Bearer ${TOKEN}`);
+    assert.equal(agConfig.mcpServers.enhancedchatcut.httpUrl, ENDPOINT);
+    assert.equal(agConfig.mcpServers.enhancedchatcut.headers.Authorization, `Bearer ${TOKEN}`);
 
     // 5. Claude: creates ~/.claude.json with a user-scope mcpServers entry.
     const claude = await connectExternalClient('claude', ENDPOINT, TOKEN, { baseDir: home });
     assert.equal(claude.ok, true);
     const claudeConfig = JSON.parse(await readFile(path.join(home, '.claude.json'), 'utf8'));
-    assert.equal(claudeConfig.mcpServers.openchatcut.type, 'http');
-    assert.equal(claudeConfig.mcpServers.openchatcut.url, ENDPOINT);
+    assert.equal(claudeConfig.mcpServers.enhancedchatcut.type, 'http');
+    assert.equal(claudeConfig.mcpServers.enhancedchatcut.url, ENDPOINT);
 
     // 6. Qoder: neither build home exists yet, so the documented ~/.qoder wins.
     const qoderFirst = await connectExternalClient('qoder', ENDPOINT, TOKEN, { baseDir: home });
     assert.equal(qoderFirst.ok, true);
     if (qoderFirst.ok) assert.deepEqual(qoderFirst.paths, ['~/.qoder/settings.json']);
     const qoderConfig = JSON.parse(await readFile(path.join(home, '.qoder/settings.json'), 'utf8'));
-    assert.equal(qoderConfig.mcpServers.openchatcut.type, 'http');
-    assert.equal(qoderConfig.mcpServers.openchatcut.url, ENDPOINT);
-    assert.equal(qoderConfig.mcpServers.openchatcut.headers.Authorization, `Bearer ${TOKEN}`);
+    assert.equal(qoderConfig.mcpServers.enhancedchatcut.type, 'http');
+    assert.equal(qoderConfig.mcpServers.enhancedchatcut.url, ENDPOINT);
+    assert.equal(qoderConfig.mcpServers.enhancedchatcut.headers.Authorization, `Bearer ${TOKEN}`);
     // An unrelated entry survives the merge. Qoder's settings.json is the app's
     // whole settings file rather than a dedicated MCP config, so keys outside
     // mcpServers must survive too.
@@ -100,8 +100,8 @@ async function main(): Promise<void> {
     assert.equal(qoderInternational.theme, 'dark', 'unrelated settings preserved');
     for (const file of ['.qoder/settings.json', '.qoder-cn/settings.json']) {
       const config = JSON.parse(await readFile(path.join(home, file), 'utf8'));
-      assert.equal(config.mcpServers.openchatcut.url, ENDPOINT, `${file} points at OpenChatCut`);
-      assert.equal(config.mcpServers.openchatcut.headers.Authorization, 'Bearer tok_QOD2', `${file} refreshed`);
+      assert.equal(config.mcpServers.enhancedchatcut.url, ENDPOINT, `${file} points at EnhancedChatCut`);
+      assert.equal(config.mcpServers.enhancedchatcut.headers.Authorization, 'Bearer tok_QOD2', `${file} refreshed`);
     }
 
     // 7. Codex: stub CLI must receive the right args; .zshrc export is added,
@@ -118,15 +118,15 @@ async function main(): Promise<void> {
     const stubArgs = (await readFile(path.join(home, '.codex/stub-args'), 'utf8')).trim();
     assert.equal(
       stubArgs,
-      `mcp add openchatcut --url ${ENDPOINT} --bearer-token-env-var OPENCHATCUT_MCP_TOKEN`,
+      `mcp add enhancedchatcut --url ${ENDPOINT} --bearer-token-env-var ENHANCEDCHATCUT_MCP_TOKEN`,
     );
     const zshrcFirst = await readFile(path.join(home, '.zshrc'), 'utf8');
-    assert.match(zshrcFirst, /# OpenChatCut MCP token \(added by OpenChatCut\)\nexport OPENCHATCUT_MCP_TOKEN='tok_AbC123-_xyz'\n$/);
+    assert.match(zshrcFirst, /# EnhancedChatCut MCP token \(added by EnhancedChatCut\)\nexport ENHANCEDCHATCUT_MCP_TOKEN='tok_AbC123-_xyz'\n$/);
     const rotated = await connectExternalClient('codex', ENDPOINT, 'tok_NEW456', { baseDir: home, codexBin: stub });
     assert.equal(rotated.ok, true);
     const zshrcSecond = await readFile(path.join(home, '.zshrc'), 'utf8');
-    assert.match(zshrcSecond, /export OPENCHATCUT_MCP_TOKEN='tok_NEW456'/);
-    assert.equal((zshrcSecond.match(/OPENCHATCUT_MCP_TOKEN=/g) ?? []).length, 1, 'no duplicate export');
+    assert.match(zshrcSecond, /export ENHANCEDCHATCUT_MCP_TOKEN='tok_NEW456'/);
+    assert.equal((zshrcSecond.match(/ENHANCEDCHATCUT_MCP_TOKEN=/g) ?? []).length, 1, 'no duplicate export');
 
     // 8. Codex CLI failure surfaces as codex-cli-failed.
     const failStub = path.join(stubDir, 'codex-fail');
@@ -160,13 +160,13 @@ async function main(): Promise<void> {
       assert.equal(call.windowsVerbatimArguments, undefined);
       assert.equal(call.env.CODEX_HOME, path.join(unixHome, '.codex'));
     }
-    assert.match(await readFile(path.join(unixHome, '.zshrc'), 'utf8'), /^export OPENCHATCUT_MCP_TOKEN='tok_AbC123-_xyz'$/m);
+    assert.match(await readFile(path.join(unixHome, '.zshrc'), 'utf8'), /^export ENHANCEDCHATCUT_MCP_TOKEN='tok_AbC123-_xyz'$/m);
 
     // 10. Windows: the CLI comes from the shared lookup, an npm `codex.cmd`
     //     shim runs through cmd.exe, and the token becomes a user environment
     //     variable via PowerShell. It travels only in that child's environment,
     //     never on a command line, and ~/.zshrc is not written.
-    const envBefore = process.env.OPENCHATCUT_MCP_TOKEN;
+    const envBefore = process.env.ENHANCEDCHATCUT_MCP_TOKEN;
     const winHome = path.join(home, 'win');
     const shim = 'C:\\Users\\me\\AppData\\Roaming\\npm\\codex.cmd';
     const win = recordingRunner();
@@ -178,28 +178,28 @@ async function main(): Promise<void> {
     });
     assert.deepEqual(winCodex, {
       ok: true,
-      paths: ['~/.codex/config.toml', 'HKCU\\Environment\\OPENCHATCUT_MCP_TOKEN'],
+      paths: ['~/.codex/config.toml', 'HKCU\\Environment\\ENHANCEDCHATCUT_MCP_TOKEN'],
       notice: 'restart-codex',
     });
     assert.equal(win.calls.length, 2, 'codex mcp add, then the user environment write');
     const [winAdd, winSave] = win.calls;
     assert.match(winAdd.executable, /cmd\.exe$/i, 'a .cmd shim needs cmd.exe');
     assert.equal(winAdd.windowsVerbatimArguments, true);
-    assert.match(winAdd.args[3], /codex\.cmd \^"mcp\^" \^"add\^" \^"openchatcut\^"/);
-    assert.match(winAdd.args[3], /\^"--bearer-token-env-var\^" \^"OPENCHATCUT_MCP_TOKEN\^"/);
+    assert.match(winAdd.args[3], /codex\.cmd \^"mcp\^" \^"add\^" \^"enhancedchatcut\^"/);
+    assert.match(winAdd.args[3], /\^"--bearer-token-env-var\^" \^"ENHANCEDCHATCUT_MCP_TOKEN\^"/);
     assert.equal(winAdd.env.CODEX_HOME, path.join(winHome, '.codex'));
     assert.match(winSave.executable, /^[A-Z]:\\Windows\\System32\\WindowsPowerShell\\v1\.0\\powershell\.exe$/i,
       'Windows PowerShell by absolute path, not whatever PATH offers');
     assert.deepEqual(winSave.args.slice(0, 3), ['-NoProfile', '-NonInteractive', '-Command']);
     const script = winSave.args[3] ?? '';
-    assert.match(script, /\[Environment\]::SetEnvironmentVariable\('OPENCHATCUT_MCP_TOKEN', \$token, 'User'\)/);
-    assert.match(script, /GetEnvironmentVariable\('OPENCHATCUT_MCP_TOKEN', 'User'\) -cne \$token\) \{ exit 3 \}/,
+    assert.match(script, /\[Environment\]::SetEnvironmentVariable\('ENHANCEDCHATCUT_MCP_TOKEN', \$token, 'User'\)/);
+    assert.match(script, /GetEnvironmentVariable\('ENHANCEDCHATCUT_MCP_TOKEN', 'User'\) -cne \$token\) \{ exit 3 \}/,
       'the saved value is read back before reporting success');
-    assert.equal(winSave.env.OPENCHATCUT_MCP_TOKEN, TOKEN, 'the token is handed over through the environment');
+    assert.equal(winSave.env.ENHANCEDCHATCUT_MCP_TOKEN, TOKEN, 'the token is handed over through the environment');
     for (const call of win.calls) {
       assert.ok(call.args.every((arg) => !arg.includes(TOKEN)), `${call.executable} never gets the token as an argument`);
     }
-    assert.equal(process.env.OPENCHATCUT_MCP_TOKEN, envBefore, 'the server process environment is left alone');
+    assert.equal(process.env.ENHANCEDCHATCUT_MCP_TOKEN, envBefore, 'the server process environment is left alone');
     await assertMissing(path.join(winHome, '.zshrc'), 'no ~/.zshrc on Windows');
 
     // 11. Windows: a failed save (PowerShell error) or an unverified one (the

@@ -1,0 +1,162 @@
+import { randomUUID } from 'node:crypto';
+import { mkdir, readFile, realpath, rename, writeFile, lstat } from 'node:fs/promises';
+import { join, basename, dirname } from 'node:path';
+import { bridge } from './jianying-client.ts';
+import { operation, mediaKind, type Binding, type Change, type JianyingApi, type Source, type Segment } from '../shared/jianying.ts';
+
+interface Host {
+  root: string;
+  select(): Promise<{ source: string; media: string } | null>;
+  confirm(message: string, detail: string): Promise<boolean>;
+  importFile(path: string, name: string): Promise<{ src: string; contentHash: string }>;
+  reveal(path: string): Promise<void>;
+}
+interface RecordFile { token: string; binding: Binding; previous?: Segment[] }
+interface Pending { source: Source; media: string }
+function id(value: string) {
+  if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(value)) throw new Error('无效的工程标识');
+  return value;
+}
+export function actionsFor(binding: Binding, edits: Change[]) {
+  if (!Array.isArray(edits) || !edits.length || edits.length > 32 || new Set(edits.map(e => e.id)).size !== edits.length)
+    throw new Error('一次请选择 1–32 个不同片段');
+  const linked = new Set(binding.links.map(l => l.segment));
+  return edits.map(({ id, value }) => {
+    const s = binding.snapshot.segments.find(s => s.id === id);
+    const op = s && operation(s);
+    if (!s || !op || !linked.has(id)) throw new Error('此片段不可写入');
+    if (op === 'audio.volume') {
+      if (typeof value !== 'number' || !(value >= 0 && value <= 1)) throw new Error('音量超出范围');
+      return { op, id, volume: value };
+    }
+    if (typeof value !== 'string' || !value.trim() || value.length > 10000) throw new Error('文字内容无效');
+    return { op, id, text: value, expected_text: s.text };
+  });
+}
+export function createJianyingService(host: Host): JianyingApi {
+  const pending = new Map<string, Pending>();
+  const home = (token: string) => join(host.root, id(token));
+  const file = (project: string) => join(host.root, 'link-' + id(project) + '.json');
+  async function load(project: string): Promise<RecordFile> {
+    return JSON.parse(await readFile(file(project), 'utf8'));
+  }
+  function staged(token: string) {
+    const p = pending.get(token);
+    if (!p) throw new Error('导入会话已过期，请重新选择草稿');
+    return p;
+  }
+  const busy = new Set<string>();
+  async function update(project: string, revision: string, edits?: Change[]) {
+    if (busy.has(project)) throw new Error('正在更新此工作副本');
+    busy.add(project);
+    try {
+      const record = await load(project);
+      const { binding, token } = record;
+      const client = bridge(home(token));
+      return await client.using(async () => {
+        const { snapshot, actions } = await client.read();
+        if (snapshot.session_id !== binding.snapshot.session_id || snapshot.revision !== revision ||
+            binding.snapshot.revision !== revision) throw new Error('版本冲突，工作副本或绑定已变化。请保留本地编辑并重新导入。');
+        const rollback = edits === undefined;
+        let transaction = binding.last;
+        let detail = '回滚最近一次提交，保留编辑器中的修改。';
+        let expected = record.previous;
+        if (!rollback) {
+          const changes = actionsFor(binding, edits);
+          if (changes.some(a => !Object.hasOwn(actions, a.op))) throw new Error('当前版本不支持选中的操作');
+          const plan = await client.call<{plan_id:string;expected_revision:string}>('transaction.plan',
+            { expected_revision: revision, actions: changes });
+          if (plan.expected_revision !== revision) throw new Error('变更计划已失效');
+          transaction = plan.plan_id;
+          const byId = new Map(changes.map(c => [c.id, c]));
+          expected = snapshot.segments.map(s => {
+            const a = byId.get(s.id);
+            if (!a) return s;
+            return a.op === 'audio.volume' ? { ...s, volume: a.volume! } : { ...s, text: a.text };
+          });
+          detail = changes.map(a => {
+            const s = snapshot.segments.find(s => s.id === a.id)!;
+            return (s.timeline_start_us / 1e6).toFixed(3) + 's · ' + a.op + ' · ' +
+              (a.op === 'audio.volume' ? s.volume + ' → ' + a.volume : JSON.stringify(s.text) + ' → ' + JSON.stringify(a.text));
+          }).join('\n');
+        }
+        if (!transaction || !expected) throw new Error('没有可用的事务');
+        if (!await host.confirm((rollback ? '回滚' : '更新') + '「' + binding.name + '」的工作副本？',
+          join(home(token), 'draft') + '\n\n' + detail)) return null;
+        const check = await client.call<{revision:string}>('project.summary');
+        if (check.revision !== revision) throw new Error('确认期间工作副本已被修改');
+        // Never retry an uncertain commit. Bridge history is authoritative.
+        const receipt = await client.call<{revision:string; transaction_id:string; status:string}>(
+          rollback ? 'transaction.rollback' : 'transaction.apply',
+          rollback ? { transaction_id: transaction } : { plan_id: transaction });
+        const after = (await client.read()).snapshot;
+        const rows = new Map(after.segments.map(s => [s.id, s]));
+        if (receipt.transaction_id !== transaction || receipt.status !== (rollback ? 'reverted' : 'applied') ||
+            receipt.revision !== after.revision || after.session_id !== snapshot.session_id ||
+            rows.size !== expected.length || expected.some(s => {
+              const r = rows.get(s.id);
+              return !r || r.text !== s.text || r.volume !== s.volume || r.asset_id !== s.asset_id ||
+                r.track_id !== s.track_id || r.timeline_start_us !== s.timeline_start_us ||
+                r.timeline_duration_us !== s.timeline_duration_us;
+            })) throw new Error('提交后回读不一致，请核对事务历史，勿重复提交');
+        record.previous = rollback ? undefined : snapshot.segments;
+        binding.last = rollback ? undefined : transaction;
+        binding.snapshot = after;
+        const tmp = file(project) + '.' + randomUUID();
+        await writeFile(tmp, JSON.stringify(record), { flag: 'wx', mode: 0o600 });
+        await rename(tmp, file(project));
+        return binding;
+      });
+    } finally { busy.delete(project); }
+  }
+  return {
+    async select() {
+      const dirs = await host.select();
+      if (!dirs) return null;
+      const token = randomUUID();
+      const media = await realpath(dirs.media);
+      const path = home(token);
+      await mkdir(path, { recursive: true, mode: 0o700 });
+      const client = bridge(path);
+      await client.fork(dirs.source, media);
+      const source = await client.using(async () => ({
+        token, name: basename(dirs.source), snapshot: (await client.read()).snapshot, files: await client.files(),
+      }));
+      // A cancelled import must not retain unlimited timeline snapshots.
+      pending.clear();
+      pending.set(token, { source, media });
+      return source;
+    },
+    async resolve(token, choices) {
+      const { source, media } = staged(token);
+      const assets = new Set(source.snapshot.segments.filter(s => mediaKind(s.kind)).map(s => s.asset_id));
+      const result = [];
+      for (const [assetId, name] of choices) {
+        if (!assets.delete(assetId) || !source.files.includes(name) || basename(name) !== name)
+          throw new Error('请从已授权的素材列表选择');
+        const path = join(media, name);
+        if (!(await lstat(path)).isFile() || dirname(await realpath(path)) !== media) throw new Error('素材路径已变化');
+        const { src, contentHash } = await host.importFile(path, name);
+        result.push({ assetId, name, src, hash: contentHash });
+      }
+      return result;
+    },
+    async attach(token, project, timeline, links) {
+      // Consume the import ticket before any I/O to prevent double binding.
+      const { source: { name, snapshot } } = staged(token);
+      pending.delete(token);
+      await writeFile(file(project), JSON.stringify({ token, binding: { name, snapshot, timeline, links } }),
+        { flag: 'wx', mode: 0o600 });
+    },
+    async binding(project) {
+      try { return (await load(project)).binding; }
+      catch (e) { if ((e as NodeJS.ErrnoException).code === 'ENOENT') return null; throw e; }
+    },
+    commit: (p, r, edits) => {
+      if (!Array.isArray(edits)) throw new Error('请选择变更');
+      return update(p, r, edits);
+    },
+    rollback: (p, r) => update(p, r),
+    async reveal(project) { await host.reveal(join(home((await load(project)).token), 'draft')); },
+  };
+}

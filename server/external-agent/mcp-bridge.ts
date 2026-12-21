@@ -152,7 +152,7 @@ function responseErrorMessage(status: number, body: string, url: string): string
   }
   detail = detail.slice(0, 500);
   if (status === 401) {
-    return `OpenChatCut rejected the MCP token (HTTP 401) at ${url}. Set OPENCHATCUT_MCP_TOKEN to the token the app uses (or run occ mcp against the same profile/home as the app).${detail ? ` Server said: ${detail}` : ''}`;
+    return `OpenChatCut rejected the MCP token (HTTP 401) at ${url}. Set ENHANCEDCHATCUT_MCP_TOKEN to the token the app uses (or run occ mcp against the same profile/home as the app).${detail ? ` Server said: ${detail}` : ''}`;
   }
   return `OpenChatCut MCP request failed (HTTP ${status}) at ${url}${detail ? `: ${detail}` : ''}`;
 }

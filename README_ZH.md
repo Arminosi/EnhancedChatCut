@@ -1,3 +1,9 @@
+# EnhancedChatCut
+
+桌面版新增剪映草稿导入、工作副本差异检查、提交与回滚。需独立安装本地 Bridge。[查看安装说明和支持范围](docs/jianying.md)。桌面端 MCP 默认端口为 5200，以下保留上游说明。
+
+---
+
 <p align="center">
   <img src="public/openchatcut-icon.png" width="96" alt="OpenChatCut" />
 </p>
@@ -332,7 +338,7 @@ docker run --rm -v openchatcut_openchatcut-data:/data -v "$PWD":/backup busybox 
 
 **Agent 本地素材导入。** 浏览器版编辑器中，Agent 的本地路径工具需要白名单。要让 Agent 访问宿主机目录，在 [`docker-compose.yml`](docker-compose.yml) 中取消 `./media-import:/import:ro` 卷和 `AGENT_IMPORT_ROOTS: /import` 的注释，然后执行 `docker compose up -d`。通过编辑器上传素材不需要这一步。
 
-**外部 Agent（通过 MCP 使用 Claude Code / Codex）。** MCP 端点同样是 `http://localhost:5199/api/external-mcp/mcp`。需要固定 token 时，在 `docker-compose.yml` 或 `.env.local` 中设置 `OPENCHATCUT_MCP_TOKEN`；否则自动生成的 token 会保存在数据卷中。依赖本机 CLI 的内置 Agent 后端（OpenAI · Codex、Claude Code、GitHub Copilot）未安装在镜像中；容器内请使用 API Key 方式的模型服务商，或改用桌面版 / 源码运行来使用这些后端。
+**外部 Agent（通过 MCP 使用 Claude Code / Codex）。** MCP 端点同样是 `http://localhost:5199/api/external-mcp/mcp`。需要固定 token 时，在 `docker-compose.yml` 或 `.env.local` 中设置 `ENHANCEDCHATCUT_MCP_TOKEN`；否则自动生成的 token 会保存在数据卷中。依赖本机 CLI 的内置 Agent 后端（OpenAI · Codex、Claude Code、GitHub Copilot）未安装在镜像中；容器内请使用 API Key 方式的模型服务商，或改用桌面版 / 源码运行来使用这些后端。
 
 **说明。**
 
@@ -526,7 +532,7 @@ Qoder 同样支持一键接入：指南里的「连接」按钮会把端点和 B
 自行暴露 MCP 入口时可配置：
 
 ```bash
-OPENCHATCUT_MCP_TOKEN=your-token
+ENHANCEDCHATCUT_MCP_TOKEN=your-token
 OPENCHATCUT_EDITOR_URL=https://your-editor.example.com
 ```
 

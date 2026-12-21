@@ -4,7 +4,7 @@ import { homedir } from 'node:os';
 import { dirname, join } from 'node:path';
 
 /** The documented external-MCP address; README and the MCP panel assume it. */
-export const CANONICAL_EMBEDDED_PORT = 5199;
+export const CANONICAL_EMBEDDED_PORT = 5200;
 
 export interface EmbeddedPortLocation {
   /** Overridable for tests; never for callers wiring the real server. */
@@ -21,8 +21,8 @@ export interface EmbeddedPortLocation {
  *  state has no business following a sync service to another machine. */
 export function embeddedPortPath({ home = homedir(), profileId }: EmbeddedPortLocation = {}): string {
   const root = profileId
-    ? join(home, '.openchatcut', 'dev-profiles', profileId)
-    : join(home, '.openchatcut');
+    ? join(home, '.enhancedchatcut', 'dev-profiles', profileId)
+    : join(home, '.enhancedchatcut');
   return join(root, 'mcp-port');
 }
 

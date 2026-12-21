@@ -1,3 +1,9 @@
+# EnhancedChatCut
+
+EnhancedChatCut adds an Electron workflow for importing the active timeline and reviewing changes to a separate Jianying working copy. It requires a separately installed local bridge. [Setup and supported edits](docs/jianying.md). Desktop MCP defaults to port 5200. The upstream documentation follows.
+
+---
+
 <p align="center">
   <img src="public/openchatcut-icon.png" width="96" alt="OpenChatCut" />
 </p>
@@ -333,7 +339,7 @@ docker run --rm -v openchatcut_openchatcut-data:/data -v "$PWD":/backup busybox 
 
 **Agent local media import.** In the browser editor, the Agent's local-path tools need an allowlist. To give the Agent a host folder, uncomment the `./media-import:/import:ro` volume and `AGENT_IMPORT_ROOTS: /import` in [`docker-compose.yml`](docker-compose.yml), then run `docker compose up -d`. Uploading through the editor works without this.
 
-**External agents (Claude Code / Codex via MCP).** The MCP endpoint is the same `http://localhost:5199/api/external-mcp/mcp`. To get a stable token, set `OPENCHATCUT_MCP_TOKEN` in `docker-compose.yml` or `.env.local`; otherwise the generated token is kept in the data volume. Built-in Agent backends that drive a locally installed CLI (OpenAI · Codex, Claude Code, GitHub Copilot) are not installed in the image; use API-key providers in the container, or the desktop app or a source checkout for those backends.
+**External agents (Claude Code / Codex via MCP).** The MCP endpoint is the same `http://localhost:5199/api/external-mcp/mcp`. To get a stable token, set `ENHANCEDCHATCUT_MCP_TOKEN` in `docker-compose.yml` or `.env.local`; otherwise the generated token is kept in the data volume. Built-in Agent backends that drive a locally installed CLI (OpenAI · Codex, Claude Code, GitHub Copilot) are not installed in the image; use API-key providers in the container, or the desktop app or a source checkout for those backends.
 
 **Notes.**
 
@@ -535,7 +541,7 @@ config file, so OpenChatCut cannot write this one for you. In the guide, use
 When exposing the MCP endpoint yourself, configure:
 
 ```bash
-OPENCHATCUT_MCP_TOKEN=your-token
+ENHANCEDCHATCUT_MCP_TOKEN=your-token
 OPENCHATCUT_EDITOR_URL=https://your-editor.example.com
 ```
 

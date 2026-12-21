@@ -1,0 +1,20 @@
+.jy-trigger,.jy-panel button,.jy-panel select {
+  font: inherit; font-size: 12px; background: #2a2b30; color: #f7f7fb; border: 1px solid #48494f;
+  padding: 6px 10px; border-radius: 6px; cursor: pointer; -webkit-app-region: no-drag;
+}
+.jy-trigger { color: #ffac86; white-space: nowrap; }
+.jy-panel { width: min(580px, 90vw); max-height: 78vh; overflow: auto; padding: 22px; border: 1px solid #383a41;
+  border-radius: 14px; margin: auto; color: #f6f6f8; background: #1a1b20; font: 13px/1.65 system-ui; }
+.jy-panel::backdrop { background: #08080ada; }
+.jy-row { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; }
+.jy-row + .jy-row { border-top: 1px solid #33353d; }
+.jy-panel strong { font-size: 16px; }
+.jy-panel p,.jy-panel del { color: #b6b7c0; overflow-wrap: anywhere; margin: 10px 0; }
+.jy-panel [role=alert],.jy-panel summary { color: #ffb481; }
+.jy-panel [role=status] { color: #89e2bc; }
+.jy-panel .jy-primary { background: #ff8859; color: #1e1511; font-weight: 650; }
+.jy-panel select { max-width: 52%; }
+.jy-panel input { accent-color: #ff814e; }
+.jy-panel button:disabled,.jy-trigger:disabled { opacity: .5; cursor: default; }
+.jy-diff { flex: 1; text-align: right; overflow-wrap: anywhere; white-space: pre-wrap; }
+.jy-badge { color: #ff966d; font-size: 11px; font-weight: 600; letter-spacing: .04em; }

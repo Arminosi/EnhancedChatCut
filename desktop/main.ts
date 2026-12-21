@@ -1,4 +1,5 @@
 import './chdir-first.ts';
+import { createJianyingService } from './jianying-service.ts';
 import { existsSync, statSync } from 'node:fs';
 import { basename, dirname, isAbsolute, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -150,6 +151,40 @@ function installDesktopPageGuards(win: BrowserWindow, trustedOrigin: string): vo
 }
 
 function registerDesktopHandlers(trustedOrigin: string): void {
+  const localBridge = join(app.getPath('userData'), 'bridge-runtime',
+    ...(process.platform === 'win32' ? ['Scripts', 'jybridge.exe'] : ['bin', 'jybridge']));
+  if (!process.env.JYBRIDGE_BIN && existsSync(localBridge)) process.env.JYBRIDGE_BIN = localBridge;
+  const jy = createJianyingService({
+    root: join(app.getPath('userData'), 'JianyingWorkspaces'),
+    async select() {
+      const pick = async (title: string) => (await dialog.showOpenDialog({ title, properties: ['openDirectory'] })).filePaths[0];
+      const source = await pick('选择已关闭的剪映草稿目录');
+      if (!source) return null;
+      const media = await pick('选择素材目录（仅使用直接子文件）');
+      if (!media) return null;
+      const { response } = await dialog.showMessageBox({
+        message: '为「' + basename(source) + '」创建隔离工作副本？',
+        detail: '原稿保持只读。副本和事务历史将保存在本机，取消后续导入也会保留。\n' + source + '\n素材目录 · ' + media,
+        buttons: ['取消', '创建副本'], cancelId: 0, defaultId: 0,
+      });
+      return response === 1 ? { source, media } : null;
+    },
+    async confirm(message, detail) {
+      return (await dialog.showMessageBox({ type: 'question', message, detail,
+        buttons: ['取消', '确认提交'], cancelId: 0, defaultId: 0 })).response === 1;
+    },
+    importFile: importLocalMedia,
+    async reveal(path) {
+      const error = await shell.openPath(path);
+      if (error) throw new Error(error);
+    },
+  });
+  for (const [key, handler] of Object.entries(jy)) {
+    ipcMain.handle('enhanced:jianying:' + key, trustedDesktopHandler(trustedOrigin, (event, ...args) => {
+      if (event.senderFrame !== event.sender.mainFrame) throw new Error('Requires main frame');
+      return Reflect.apply(handler, jy, args);
+    }));
+  }
   ipcMain.handle('openchatcut:select-directory', trustedDesktopHandler(trustedOrigin, async (event, requestedPath: unknown) => {
     const parent = BrowserWindow.fromWebContents(event.sender);
     const requested = typeof requestedPath === 'string' && isAbsolute(requestedPath)
@@ -445,7 +480,7 @@ async function boot(): Promise<void> {
     ...initialBounds,
     show: !SMOKE,
     backgroundColor: '#111111',
-    title: 'OpenChatCut',
+    title: 'EnhancedChatCut',
     ...desktopWindowFrameOptions(),
     webPreferences: {
       preload: PRELOAD_PATH,
@@ -506,7 +541,7 @@ if (hasSingleInstanceLock) {
       // A packaged double-click has no console: without this the process just
       // disappears and the user has nothing to report (issue #140).
       try {
-        dialog.showErrorBox('OpenChatCut 启动失败 / failed to start', detail);
+        dialog.showErrorBox('EnhancedChatCut 启动失败 / failed to start', detail);
       } catch {
         // A dialog is best effort; the exit below still has to happen.
       }

@@ -18,7 +18,7 @@ MCP 客户端只支持 stdio 启动命令时，用 `occ mcp` 作为桥接：
 ```
 
 `occ mcp` 通过 stdio 收发 JSON-RPC，把请求转发到本机 HTTP MCP 端点
-`http://127.0.0.1:5199/api/external-mcp/mcp`（并自动带上当前 profile 的 MCP token）。
+`http://127.0.0.1:5200/api/external-mcp/mcp`（并自动带上当前 profile 的 MCP token）。
 
 - 端点已启动时：直接桥接。
 - 端点不可达时：自动尝试启动 OpenChatCut——已安装的桌面端（macOS/Windows/Linux）、
@@ -33,8 +33,8 @@ MCP 客户端只支持 stdio 启动命令时，用 `occ mcp` 作为桥接：
 | `--launch <command>` | `OPENCHATCUT_MCP_LAUNCH` | 自定义启动命令（shell 字符串），优先级高于自动探测 |
 | `--timeout <ms>` | `OPENCHATCUT_MCP_LAUNCH_TIMEOUT` | 等待端点就绪的超时，默认 60000ms |
 | `--no-launch` | `OPENCHATCUT_MCP_NO_LAUNCH=1` | 禁止自动拉起；不可达时直接报错 |
-| `--token <token>` | `OPENCHATCUT_MCP_TOKEN` | 覆盖 MCP bearer token |
+| `--token <token>` | `ENHANCEDCHATCUT_MCP_TOKEN` | 覆盖 MCP bearer token |
 
 注意：`occ mcp` 的 token 解析与 `occ` 其他命令一致（当前 profile 的
-`~/.openchatcut/mcp-token`，或 `OPENCHATCUT_MCP_TOKEN`）。如果启动的应用使用另一个
+`~/.enhancedchatcut/mcp-token`，或 `ENHANCEDCHATCUT_MCP_TOKEN`）。如果启动的应用使用另一个
 HOME / dev profile，请让两边使用相同的环境，或直接用 `--url` + `--token` 指向已运行实例。

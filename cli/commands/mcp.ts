@@ -61,13 +61,13 @@ function parseTimeout(commandLine: CommandLine): number {
 
 function authMessage(url: string): string {
   return `OpenChatCut is running at ${url}, but rejected the MCP token (HTTP 401). `
-    + 'Set OPENCHATCUT_MCP_TOKEN to the token the app uses (or make sure occ runs with the same HOME/profile as the app), then retry.';
+    + 'Set ENHANCEDCHATCUT_MCP_TOKEN to the token the app uses (or make sure occ runs with the same HOME/profile as the app), then retry.';
 }
 
 function endpointCandidates(explicitUrl: string | undefined): string[] {
   if (explicitUrl?.trim()) return [normalizeMcpUrl(explicitUrl)];
   // Match the desktop server's port affinity: if its last run fell back from
-  // 5199, the remembered port is the real endpoint. Probe both that and the
+  // 5200, the remembered port is the real endpoint. Probe both that and the
   // documented canonical port.
   let rememberedPort: number | null = null;
   try {
@@ -82,10 +82,10 @@ function endpointCandidates(explicitUrl: string | undefined): string[] {
 }
 
 function resolveToken(commandLine: CommandLine): string {
-  const explicit = flagText(commandLine, 'token') ?? process.env.OPENCHATCUT_MCP_TOKEN?.trim();
+  const explicit = flagText(commandLine, 'token') ?? process.env.ENHANCEDCHATCUT_MCP_TOKEN?.trim();
   if (explicit) return explicit;
   // The app persists a stable token for the active profile (or honors
-  // OPENCHATCUT_MCP_TOKEN). Reading it creates the same token file the app will
+  // ENHANCEDCHATCUT_MCP_TOKEN). Reading it creates the same token file the app will
   // use when it is started later, so both sides agree.
   return externalMcpToken();
 }

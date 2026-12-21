@@ -1,5 +1,5 @@
-// One-click external client connection: writes the OpenChatCut MCP endpoint
-// and token into well-known local client config files. Only the `openchatcut`
+// One-click external client connection: writes the EnhancedChatCut MCP endpoint
+// and token into well-known local client config files. Only the `enhancedchatcut`
 // entry is touched; every other server in each file is preserved. JSON files
 // are merged atomically (write-to-temp + rename) and never clobbered when the
 // existing content fails to parse.
@@ -47,7 +47,7 @@ export interface ClientConnectOptions {
 }
 
 const TOKEN_PATTERN = /^[A-Za-z0-9_-]+$/;
-const TOKEN_ENV_VAR = 'OPENCHATCUT_MCP_TOKEN';
+const TOKEN_ENV_VAR = 'ENHANCEDCHATCUT_MCP_TOKEN';
 const CODEX_BIN_FALLBACKS = ['.local/bin/codex', '/Applications/ChatGPT.app/Contents/Resources/codex'];
 /** Reported in place of a file path when the token becomes a Windows user variable. */
 const WINDOWS_USER_ENV_LOCATION = `HKCU\\Environment\\${TOKEN_ENV_VAR}`;
@@ -126,7 +126,7 @@ async function connectJsonClients(
   for (const file of files) {
     const result = await mergeJsonConfig(file, (root) => {
       const servers = (root.mcpServers as Record<string, unknown> | undefined) ?? {};
-      servers.openchatcut = entry;
+      servers.enhancedchatcut = entry;
       root.mcpServers = servers;
     });
     if (!result.ok) return result;
@@ -205,13 +205,13 @@ async function saveTokenToZshrc(token: string, baseDir: string, codexConfig: str
       /* first connection - file does not exist yet */
     }
     const lines = text.split('\n');
-    const idx = lines.findIndex((line) => /^\s*(export\s+)?OPENCHATCUT_MCP_TOKEN=/.test(line));
+    const idx = lines.findIndex((line) => /^\s*(export\s+)?ENHANCEDCHATCUT_MCP_TOKEN=/.test(line));
     if (idx >= 0) {
       if (lines[idx].trim() !== wanted) lines[idx] = wanted;
       await writeAtomic(zshrc, lines.join('\n'));
     } else {
       const suffix = text && !text.endsWith('\n') ? '\n' : '';
-      await writeAtomic(zshrc, `${text}${suffix}# OpenChatCut MCP token (added by OpenChatCut)\n${wanted}\n`);
+      await writeAtomic(zshrc, `${text}${suffix}# EnhancedChatCut MCP token (added by EnhancedChatCut)\n${wanted}\n`);
     }
   } catch (error) {
     return { ok: false, error: 'config-write-error', detail: error instanceof Error ? error.message : String(error) };
@@ -239,7 +239,7 @@ async function connectCodex(endpoint: string, token: string, baseDir: string, op
   const platform = options.platform ?? process.platform;
   const run = options.runCommand ?? spawnCommand;
   const env: NodeJS.ProcessEnv = { ...process.env, HOME: baseDir, CODEX_HOME: path.join(baseDir, '.codex') };
-  const args = ['mcp', 'add', 'openchatcut', '--url', endpoint, '--bearer-token-env-var', TOKEN_ENV_VAR];
+  const args = ['mcp', 'add', 'enhancedchatcut', '--url', endpoint, '--bearer-token-env-var', TOKEN_ENV_VAR];
   let lastStderr = 'codex CLI not found';
   for (const bin of await codexCandidates(baseDir, platform, options)) {
     const { code, stderr } = await run({ ...codexCommand(bin, args, platform), env });

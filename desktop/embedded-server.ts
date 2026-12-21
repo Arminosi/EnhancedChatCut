@@ -118,7 +118,7 @@ export async function startEmbeddedServer(distDir: string, confirmSkillExecution
   app.use('/media/uploads', uploadsMiddleware());
   app.use(distStaticMiddleware(distDir));
 
-  // Port policy: canonical 5199 first (the documented external-MCP address),
+  // Port policy: canonical 5200 first (the documented external-MCP address),
   // then the fallback used last time it was busy, then a fresh random port that
   // becomes the remembered one. See listenWithAffinity for why the fallback has
   // to be stable: a random port per launch silently broke registered agents.

@@ -1,3 +1,4 @@
+import { JianyingImport } from '../../jianying/Jianying';
 import { ProductLibrary } from '../../products/ProductLibrary';
 import { Suspense, useEffect } from 'react';
 import type { ProjectMeta } from '../../persist/projectStoreCoordinators';
@@ -63,6 +64,7 @@ export function DashboardTitlebarContent({ model }: { model: DashboardModel }) {
     <>
       <BrandMark size={20} />
       <OpenChatCutWordmark />
+      <span className="jy-badge">Enhanced</span>
       <span style={{ color: theme.textDim, fontSize: 13 }}>{t('· 我的工程')}</span>
       <span style={{ marginLeft: 'auto', display: 'inline-flex', alignItems: 'center', gap: 2 }}>
         <DashboardHeaderLinks />
@@ -76,7 +78,7 @@ export function DashboardTitlebarContent({ model }: { model: DashboardModel }) {
   );
 }
 
-function ProjectToolbar({ projects, model }: { projects: ProjectMeta[]; model: DashboardModel }) {
+function ProjectToolbar({ projects, model, refresh }: { refresh?: DashboardProps["refresh"]; projects: ProjectMeta[]; model: DashboardModel }) {
   const t = useT();
   return (
     <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: 12, marginBottom: 18 }}>
@@ -86,6 +88,7 @@ function ProjectToolbar({ projects, model }: { projects: ProjectMeta[]; model: D
         <ProductLibrary triggerStyle={importBtn} />
         <ProjectSearch value={model.query} onChange={model.setQuery} />
         <button onClick={() => model.setDialog('cleanup', true)} style={importBtn} title={t('清理所有工程都不引用的上传素材(测试/已删工程残留)')}><Icon name="trash" size={13} /> {t('清理素材')}</button>
+        <JianyingImport refresh={refresh} />
         <button onClick={() => model.transfer.fileRef.current?.click()} disabled={model.transfer.busy} style={importBtn} title={t('导入 .ccproj 工程文件(兼容旧 .ccproj.json)')}><Icon name="upload" size={13} /> {t('导入工程')}</button>
         <input ref={model.transfer.fileRef} type="file" accept=".ccproj,.json,application/json,application/x-openchatcut-project" onChange={model.transfer.pickImport} style={{ display: 'none' }} />
         <span style={{ color: theme.textDim, fontSize: 12.5 }}>
@@ -182,7 +185,7 @@ export function DashboardContent({ props, model }: { props: DashboardProps; mode
     <main style={{ flex: 1, minHeight: 0, overflowY: 'auto' }}>
       <div style={{ maxWidth: 1120, margin: '0 auto', padding: '28px 24px 80px' }}>
         {model.modelSnapshot.loaded && model.modelSnapshot.choices.length === 0 && <ModelSetupCard onOpen={() => model.setDialog('settings', true)} />}
-        <ProjectToolbar projects={props.projects} model={model} />
+        <ProjectToolbar refresh={props.refresh} projects={props.projects} model={model} />
         <ProjectGrid props={props} model={model} />
       </div>
     </main>

@@ -61,6 +61,7 @@ interface DesktopInferenceApi {
 declare global {
   interface Window {
     openChatCutDesktop?: {
+      jianying?: import('../shared/jianying').JianyingApi;
       getPathForFile(file: File): string | undefined;
       platform: NodeJS.Platform;
       selectDirectory(defaultPath?: string): Promise<string | null>;

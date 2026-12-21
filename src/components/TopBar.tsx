@@ -1,3 +1,5 @@
+import { JianyingReview } from '../jianying/Jianying';
+import type { ProjectDoc } from '../editor/types';
 import { lazy, Suspense, useState, useEffect } from 'react';
 import { theme } from '../theme';
 import { Icon } from './icons';
@@ -39,6 +41,7 @@ export function LocaleToggle() {
 }
 
 interface TopBarProps {
+  projectDoc?: ProjectDoc;
   projectId: string;
   projectName: string;
   canUndo: boolean;
@@ -50,7 +53,7 @@ interface TopBarProps {
   onRename?: (name: string) => void;
 }
 
-export function TopBar({ projectId, projectName, canUndo, canRedo, exporting, exportJobCount = 0, onHome, onRename, onResumeGeneration }: TopBarProps) {
+export function TopBar({ projectDoc, projectId, projectName, canUndo, canRedo, exporting, exportJobCount = 0, onHome, onRename, onResumeGeneration }: TopBarProps) {
   const t = useT();
   const isMacDesktop = window.openChatCutDesktop?.platform === 'darwin';
   const [editing, setEditing] = useState(false);
@@ -65,6 +68,7 @@ export function TopBar({ projectId, projectName, canUndo, canRedo, exporting, ex
   return (
     <header className={`cc-topbar cc-window-titlebar${isMacDesktop ? ' cc-window-titlebar--mac' : ''}`} style={{ gridColumn: '1 / -1', gridRow: 1, position: 'relative', height: '100%', display: 'flex', alignItems: 'center', padding: '0 6px', borderBottom: `0.5px solid ${theme.border}`, background: theme.panel, gap: 4 }}>
       <DesktopWindowControls />
+      {projectDoc && <JianyingReview key={projectId} project={projectId} doc={projectDoc} />}
       {/* home in a rounded chip + a vertical divider */}
       <button className="cc-tip" data-tip={t('返回工程列表')} aria-label={t('返回工程列表')} onClick={onHome}
         style={{ width: 28, height: 28, background: 'none', border: 'none', borderRadius: 4, cursor: onHome ? 'pointer' : 'default', padding: 0, lineHeight: 0, display: 'grid', placeItems: 'center', color: theme.textDim }}

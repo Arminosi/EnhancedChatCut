@@ -173,10 +173,10 @@ async function readBootstrap(response: Response): Promise<BootstrapValue> {
   return { mcpToken: value.mcpToken };
 }
 
-const originalToken = process.env.OPENCHATCUT_MCP_TOKEN;
+const originalToken = process.env.ENHANCEDCHATCUT_MCP_TOKEN;
 const originalEditorUrl = process.env.OPENCHATCUT_EDITOR_URL;
 try {
-  process.env.OPENCHATCUT_MCP_TOKEN = 'mcp-secret';
+  process.env.ENHANCEDCHATCUT_MCP_TOKEN = 'mcp-secret';
   delete process.env.OPENCHATCUT_EDITOR_URL;
   assert.equal(trustedEditorRequest(editorRequestShape('127.0.0.1'), true), true,
     'an actual IPv4 loopback socket with matching Host and Origin stays trusted');
@@ -397,7 +397,7 @@ try {
     host: `localhost:${address.port}`,
   })).status, 403);
 
-  delete process.env.OPENCHATCUT_MCP_TOKEN;
+  delete process.env.ENHANCEDCHATCUT_MCP_TOKEN;
   delete process.env.OPENCHATCUT_EDITOR_URL;
   const tokenlessBootstrap = await readBootstrap(await bootstrap());
   assert.equal((await fetch(`${origin}/api/external-mcp/mcp`)).status, 401);
@@ -405,8 +405,8 @@ try {
     headers: { Authorization: `Bearer ${tokenlessBootstrap.mcpToken}` },
   })).status, 204);
 } finally {
-  if (originalToken === undefined) delete process.env.OPENCHATCUT_MCP_TOKEN;
-  else process.env.OPENCHATCUT_MCP_TOKEN = originalToken;
+  if (originalToken === undefined) delete process.env.ENHANCEDCHATCUT_MCP_TOKEN;
+  else process.env.ENHANCEDCHATCUT_MCP_TOKEN = originalToken;
   if (originalEditorUrl === undefined) delete process.env.OPENCHATCUT_EDITOR_URL;
   else process.env.OPENCHATCUT_EDITOR_URL = originalEditorUrl;
   server.close();

@@ -26,7 +26,7 @@ services:
       OPENCHATCUT_DATA_DIR: /home/node/.openchatcut
       OPENCHATCUT_SETTINGS_FILE: /home/node/.openchatcut/settings.env
       # Pin the external MCP token (Claude Code / Codex) instead of the generated one:
-      # OPENCHATCUT_MCP_TOKEN: change-me
+      # ENHANCEDCHATCUT_MCP_TOKEN: change-me
       # Let the Agent browse/import the host folder mounted at /import below:
       # AGENT_IMPORT_ROOTS: /import
     volumes:

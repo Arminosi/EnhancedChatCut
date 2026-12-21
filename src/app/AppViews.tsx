@@ -134,5 +134,5 @@ export function DashboardRoute({
   refresh: () => Promise<void>;
 }) {
   const actions = useDashboardActions(refresh);
-  return <Dashboard projects={projects} {...actions} />;
+  return <Dashboard refresh={refresh} projects={projects} {...actions} />;
 }

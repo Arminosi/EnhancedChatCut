@@ -1,4 +1,4 @@
-// Discovering, launching and waiting for the local OpenChatCut MCP endpoint.
+// Discovering, launching and waiting for the local EnhancedChatCut MCP endpoint.
 // Kept separate from the command so endpoint/launch behavior can be exercised
 // without spawning the CLI or touching the real desktop app.
 import { spawn, type ChildProcess } from 'node:child_process';
@@ -10,7 +10,7 @@ import { probeMcpEndpoint } from '../server/external-agent/mcp-bridge.ts';
 export const MCP_URL_ENV = 'OPENCHATCUT_MCP_URL';
 export const MCP_LAUNCH_ENV = 'OPENCHATCUT_MCP_LAUNCH';
 export const MCP_LAUNCH_TIMEOUT_ENV = 'OPENCHATCUT_MCP_LAUNCH_TIMEOUT';
-export const CANONICAL_MCP_PORT = 5199;
+export const CANONICAL_MCP_PORT = 5200;
 export const DEFAULT_MCP_URL = `http://127.0.0.1:${CANONICAL_MCP_PORT}/api/external-mcp/mcp`;
 export const DEFAULT_LAUNCH_TIMEOUT_MS = 60_000;
 
@@ -76,7 +76,7 @@ function packageScripts(root: string, readFile: (path: string) => string): Recor
 
 /**
  * Find a way to start the app on this machine:
- *  1. installed desktop app for the platform (OpenChatCut.app / OpenChatCut.exe / PATH)
+ *  1. installed desktop app for the platform (EnhancedChatCut.app / EnhancedChatCut.exe / PATH)
  *  2. development checkout: already-built electron main, else `desktop:dev:shared`
  *     via npm, else the Vite dev server (`dev:shared` equivalent) which serves
  *     the same external-MCP endpoint without needing a built renderer.
@@ -99,28 +99,28 @@ export function detectLaunchSpec(options: DetectLaunchOptions = {}): McpLaunchSp
 
   if (platform === 'darwin') {
     const app = desktopExecutable([
-      '/Applications/OpenChatCut.app/Contents/MacOS/OpenChatCut',
-      join(home, 'Applications', 'OpenChatCut.app', 'Contents', 'MacOS', 'OpenChatCut'),
+      '/Applications/EnhancedChatCut.app/Contents/MacOS/EnhancedChatCut',
+      join(home, 'Applications', 'EnhancedChatCut.app', 'Contents', 'MacOS', 'EnhancedChatCut'),
     ]);
-    if (app) return { command: app, args: [], description: `OpenChatCut desktop app (${app})` };
+    if (app) return { command: app, args: [], description: `EnhancedChatCut desktop app (${app})` };
   } else if (platform === 'win32') {
     const localAppData = env.LOCALAPPDATA ?? win32.join(home, 'AppData', 'Local');
     const programFiles = env.ProgramFiles ?? 'C:\\Program Files';
     const app = desktopExecutable([
-      win32.join(localAppData, 'Programs', 'OpenChatCut', 'OpenChatCut.exe'),
-      win32.join(programFiles, 'OpenChatCut', 'OpenChatCut.exe'),
+      win32.join(localAppData, 'Programs', 'EnhancedChatCut', 'EnhancedChatCut.exe'),
+      win32.join(programFiles, 'EnhancedChatCut', 'EnhancedChatCut.exe'),
     ]);
-    if (app) return { command: app, args: [], description: `OpenChatCut desktop app (${app})` };
+    if (app) return { command: app, args: [], description: `EnhancedChatCut desktop app (${app})` };
   } else {
     const pathDirs = (env.PATH ?? '').split(':').filter(Boolean);
     const app = desktopExecutable([
-      join(home, '.local', 'bin', 'openchatcut'),
-      '/usr/bin/openchatcut',
-      '/usr/local/bin/openchatcut',
-      '/opt/OpenChatCut/openchatcut',
-      ...pathDirs.map((dir) => join(dir, 'openchatcut')),
+      join(home, '.local', 'bin', 'enhancedchatcut'),
+      '/usr/bin/enhancedchatcut',
+      '/usr/local/bin/enhancedchatcut',
+      '/opt/EnhancedChatCut/enhancedchatcut',
+      ...pathDirs.map((dir) => join(dir, 'enhancedchatcut')),
     ]);
-    if (app) return { command: app, args: [], description: `OpenChatCut desktop app (${app})` };
+    if (app) return { command: app, args: [], description: `EnhancedChatCut desktop app (${app})` };
   }
 
   const repoRoot = options.repoRoot;
@@ -137,7 +137,7 @@ export function detectLaunchSpec(options: DetectLaunchOptions = {}): McpLaunchSp
           args: [electronCli, resolve(repoRoot, 'desktop-dist', 'main.mjs')],
           cwd: repoRoot,
           env,
-          description: 'OpenChatCut development electron app',
+          description: 'EnhancedChatCut development electron app',
         };
       }
       const viteCli = join(repoRoot, 'node_modules', 'vite', 'bin', 'vite.js');
@@ -148,7 +148,7 @@ export function detectLaunchSpec(options: DetectLaunchOptions = {}): McpLaunchSp
           args: [viteCli, '--config', 'config/vite.config.ts'],
           cwd: repoRoot,
           env,
-          description: 'OpenChatCut development server',
+          description: 'EnhancedChatCut development server',
         };
       }
       const npm = platform === 'win32' ? 'npm.cmd' : 'npm';
@@ -159,7 +159,7 @@ export function detectLaunchSpec(options: DetectLaunchOptions = {}): McpLaunchSp
           shell: platform === 'win32',
           cwd: repoRoot,
           env,
-          description: 'OpenChatCut development electron app (npm run desktop:dev:shared)',
+          description: 'EnhancedChatCut development electron app (npm run desktop:dev:shared)',
         };
       }
       if (hasScript('dev:shared')) {
@@ -169,7 +169,7 @@ export function detectLaunchSpec(options: DetectLaunchOptions = {}): McpLaunchSp
           shell: platform === 'win32',
           cwd: repoRoot,
           env,
-          description: 'OpenChatCut development server (npm run dev:shared)',
+          description: 'EnhancedChatCut development server (npm run dev:shared)',
         };
       }
     }

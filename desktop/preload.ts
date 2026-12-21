@@ -87,6 +87,7 @@ export interface DesktopInferenceApi {
 
 
 export interface OpenChatCutDesktopApi {
+  jianying: import('../shared/jianying.ts').JianyingApi;
   getPathForFile(file: File): string | undefined;
   platform: NodeJS.Platform;
   selectDirectory(defaultPath?: string): Promise<string | null>;
@@ -140,6 +141,15 @@ async function invokeDesktopUpdate(
 }
 
 const api: OpenChatCutDesktopApi = {
+  jianying: {
+    select: (...args) => ipcRenderer.invoke('enhanced:jianying:select', ...args),
+    resolve: (...args) => ipcRenderer.invoke('enhanced:jianying:resolve', ...args),
+    attach: (...args) => ipcRenderer.invoke('enhanced:jianying:attach', ...args),
+    binding: (...args) => ipcRenderer.invoke('enhanced:jianying:binding', ...args),
+    commit: (...args) => ipcRenderer.invoke('enhanced:jianying:commit', ...args),
+    rollback: (...args) => ipcRenderer.invoke('enhanced:jianying:rollback', ...args),
+    reveal: (...args) => ipcRenderer.invoke('enhanced:jianying:reveal', ...args),
+  },
   getPathForFile: (file) => webUtils.getPathForFile(file) || undefined,
   platform: process.platform,
   selectDirectory: (defaultPath) =>

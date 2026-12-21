@@ -26,6 +26,10 @@ import { setTimeout as delay } from 'node:timers/promises';
 app.commandLine.appendSwitch('js-flags', '--max-old-space-size=6144');
 
 async function start(): Promise<void> {
+  // Keep packaged fork projects, media and MCP credentials separate from upstream.
+  if (app.isPackaged && !process.env.OPENCHATCUT_DATA_DIR) {
+    process.env.OPENCHATCUT_DATA_DIR = join(app.getPath('userData'), 'projects');
+  }
   // Do this before app-main imports runtime-profile.ts and opens any database.
   // Isolated development and explicitly pinned roots never consume a user's task.
   if (process.env.CC_SMOKE !== '1' && !process.env.OPENCHATCUT_DEV_PROFILE_ID?.trim() && !process.env.OPENCHATCUT_DATA_DIR?.trim()) {

@@ -5,6 +5,7 @@ import { loadProject, loadProjectThumb, saveProjectThumb } from '../../persist/p
 import type { ProjectMeta } from '../../persist/projectStoreCoordinators';
 
 export interface DashboardProps {
+  refresh?: () => Promise<void>;
   projects: ProjectMeta[];
   onOpen: (id: string) => void;
   onNew: () => void;

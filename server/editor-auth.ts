@@ -20,7 +20,7 @@ function resolvePersistentMcpToken(): string {
     if (!result.persisted) {
       // The MCP guide promises a stable token; when the filesystem breaks that
       // promise the user deserves one line saying so and how to pin it.
-      console.warn('[mcp] token could not be persisted and will change on restart; set OPENCHATCUT_MCP_TOKEN to pin it');
+      console.warn('[mcp] token could not be persisted and will change on restart; set ENHANCEDCHATCUT_MCP_TOKEN to pin it');
     }
     persistentMcpToken = result.token;
   }
@@ -33,7 +33,7 @@ const LOCAL_EDITOR_HOSTS: Readonly<Record<string, true>> = {
 };
 
 export function externalMcpToken(): string {
-  return process.env.OPENCHATCUT_MCP_TOKEN?.trim() || resolvePersistentMcpToken();
+  return process.env.ENHANCEDCHATCUT_MCP_TOKEN?.trim() || resolvePersistentMcpToken();
 }
 
 function secretMatches(actual: string | undefined, expected: string): boolean {

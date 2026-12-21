@@ -58,7 +58,7 @@ MCP bridge
   wait up to --timeout <ms> (default 60000, or OPENCHATCUT_MCP_LAUNCH_TIMEOUT);
   disable auto-launch with --no-launch. Point at another instance with
   --url <url> or OPENCHATCUT_MCP_URL. The bearer token comes from
-  OPENCHATCUT_MCP_TOKEN or the active profile's stored token file.`;
+  ENHANCEDCHATCUT_MCP_TOKEN or the active profile's stored token file.`;
 
 function reportError(error: unknown): number {
   if (error instanceof UsageError) {
