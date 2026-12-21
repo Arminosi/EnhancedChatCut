@@ -25,6 +25,7 @@ export interface Source {
   name: string;
   snapshot: Snapshot;
   files: string[];
+  suggestions: [string, string][];
 }
 export interface LinkedFile {
   assetId: string;

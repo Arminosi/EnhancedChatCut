@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, writeFile, lstat } from 'node:fs/promises';
 import { join, basename, dirname } from 'node:path';
+import { matchMedia } from './jianying-media.ts';
 import { bridge } from './jianying-client.ts';
 import { operation, mediaKind, type Binding, type Change, type JianyingApi, type Source, type Segment } from '../shared/jianying.ts';
 
@@ -119,9 +120,12 @@ export function createJianyingService(host: Host): JianyingApi {
       await mkdir(path, { recursive: true, mode: 0o700 });
       const client = bridge(path);
       await client.fork(dirs.source, media);
-      const source = await client.using(async () => ({
-        token, name: basename(dirs.source), snapshot: (await client.read()).snapshot, files: await client.files(),
-      }));
+      const source = await client.using(async () => {
+        const { snapshot } = await client.read();
+        const files = await client.files();
+        const suggestions = await matchMedia(join(path, 'draft'), snapshot.segments, files);
+        return { token, name: basename(dirs.source), snapshot, files, suggestions };
+      });
       // A cancelled import must not retain unlimited timeline snapshots.
       pending.clear();
       pending.set(token, { source, media });

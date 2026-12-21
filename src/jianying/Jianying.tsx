@@ -42,7 +42,14 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
     setBusy(true);
     setError('');
     setChoices(new Map());
-    try { setSource(await api!.select() ?? undefined); }
+    try {
+      const picked = await api!.select();
+      if (!picked) return;
+      const kinds = new Map(picked.snapshot.segments.map(s => [s.asset_id, mediaKind(s.kind)]));
+      const suggestions = picked.suggestions.filter(([id, name]) => kindOfDescriptor(name) === kinds.get(id));
+      setSource({ ...picked, suggestions });
+      setChoices(new Map(suggestions));
+    }
     catch (e) { setError(message(e)); }
     finally { setBusy(false); }
   }
@@ -75,7 +82,11 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
     {(source || error) && <Modal title={source?.name || '剪映草稿'} busy={busy} close={() => { setSource(undefined); setError(''); }}>
       {source && <>
         <p>活动时间线 · {source.snapshot.segments.length} 个片段 · {source.snapshot.fps} fps</p>
-        <p>按素材 ID 和首次出现时间匹配文件。未匹配的素材、特效及样式保留在副本中，预览可能与剪映不同。</p>
+        <p>请核对素材 ID、片段时间与文件名。未匹配的素材、特效及样式保留在副本中，预览可能与剪映不同。</p>
+        {source.suggestions.length > 0 && <div className="jy-row">
+          <span>按草稿文件名建议匹配 {source.suggestions.length} 项 · 可逐项调整</span>
+          <button disabled={busy} onClick={() => setChoices(new Map())}>清空选择</button>
+        </div>}
         {[...rows].map(([key, row]) => <label className="jy-row" key={key}>
           <span title={key}>{({video:'视频',audio:'音频',image:'图片'} as Record<string,string>)[row.kind]} · {(row.start/1e6).toFixed(2)}s · {key.slice(0,10)}</span>
           <select disabled={busy} value={choices.get(key) ?? ''} onChange={e => setChoices(new Map(choices).set(key,e.target.value))}>
