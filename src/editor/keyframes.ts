@@ -93,12 +93,12 @@ export function sampleKeyframes(kfs: readonly Keyframe[], frame: number): number
  * easings can overshoot between in-range keyframes.
  */
 export function volumeAtFrame(
-  item: { volume?: number; keyframes?: ItemKeyframes },
+  item: { volume?: number; keyframes?: ItemKeyframes; sourceGain?: number },
   localFrame: number,
 ): number {
   const kfs = item.keyframes?.volume;
-  if (!kfs?.length) return item.volume ?? 1;
-  return Math.min(2, Math.max(0, sampleKeyframes(kfs, localFrame)));
+  const level = kfs?.length ? Math.min(2, Math.max(0, sampleKeyframes(kfs, localFrame))) : item.volume ?? 1;
+  return level * (item.sourceGain ?? 1);
 }
 
 /**

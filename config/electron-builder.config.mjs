@@ -66,6 +66,15 @@ const updateChannel = target.includes('arm64') ? 'latest-arm64' : 'latest-x64';
 const hasMacSigningCertificate = Boolean(process.env.CSC_LINK || process.env.CSC_NAME);
 
 export default {
+  // Some macOS ffprobe installer tarballs ship the executable with mode 0644.
+  // Repair its permissions before the unpacked resources are signed.
+  async afterPack({ appOutDir, packager }) {
+    if (!target.startsWith('darwin-')) return;
+    const { chmod } = await import('node:fs/promises');
+    const { join } = await import('node:path');
+    const resources = join(appOutDir, packager.appInfo.productFilename + '.app', 'Contents', 'Resources');
+    await chmod(join(resources,'app.asar.unpacked','node_modules','@ffprobe-installer',target,'ffprobe'),0o755);
+  },
   appId: 'dev.arminosi.enhancedchatcut',
   productName: 'EnhancedChatCut',
   artifactName: '${productName}-${version}-${arch}.${ext}',

@@ -158,16 +158,27 @@ function registerDesktopHandlers(trustedOrigin: string): void {
     root: join(app.getPath('userData'), 'JianyingWorkspaces'),
     async select() {
       const pick = async (title: string) => (await dialog.showOpenDialog({ title, properties: ['openDirectory'] })).filePaths[0];
-      const source = await pick('选择已关闭的剪映草稿目录');
+      const source = await pick('选择剪映工程文件夹（请先关闭该工程）');
       if (!source) return null;
-      const media = await pick('选择素材目录（仅使用直接子文件）');
-      if (!media) return null;
+      if (!['draft_info.json','draft_content.json'].some(name => existsSync(join(source, name)))) {
+        throw new Error('请选择包含 draft_info.json 或 draft_content.json 的单个剪映工程文件夹');
+      }
       const { response } = await dialog.showMessageBox({
         message: '为「' + basename(source) + '」创建隔离工作副本？',
-        detail: '原稿保持只读。副本和事务历史将保存在本机，取消后续导入也会保留。\n' + source + '\n素材目录 · ' + media,
+        detail: '原稿保持只读。副本和事务历史将保存在本机，取消后续导入也会保留。\n' + source,
         buttons: ['取消', '创建副本'], cancelId: 0, defaultId: 0,
       });
-      return response === 1 ? { source, media } : null;
+      return response === 1 ? { source, media: source } : null;
+    },
+    async addFolder() {
+      return (await dialog.showOpenDialog({ title: '补充缺失的素材目录', properties: ['openDirectory'] })).filePaths[0];
+    },
+    async approveMedia(files) {
+      return (await dialog.showMessageBox({
+        type: 'question', message: '允许关联工程引用的 ' + files.length + ' 个外部素材？',
+        detail: '仅引用下列本机文件，不改动源素材。\n' + files.join('\n'),
+        buttons: ['仅工程内素材', '允许关联'], cancelId: 0, defaultId: 0,
+      })).response === 1;
     },
     async confirm(message, detail) {
       return (await dialog.showMessageBox({ type: 'question', message, detail,

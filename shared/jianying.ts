@@ -8,7 +8,17 @@ export interface Segment {
   timeline_duration_us: number;
   source_range?: { start: number; duration: number } | null;
   volume: number;
-  keyframes?: { property_type: string }[];
+  keyframes?: { property_type: string; keyframe_list?: {time_offset?:number; values:number[]}[] }[];
+  speed?: number;
+  visible?: boolean;
+  child?: string;
+  render_index?: number;
+  placement?: { scale?: {x?:number;y?:number}; transform?: {x?:number;y?:number}; rotation?:number; alpha?:number };
+  style?: { size?:number; alpha?:number; color?:number[]; gradient?:number[][]; bold?:boolean };
+  effect?: { name:string; params:Record<string,number> };
+  mask?: { name:string; points?:{x:number;y:number}[]; width?:number; height?:number; centerX?:number; centerY?:number; rotation?:number };
+  audio_fade?: {fade_in_duration?:number;fade_out_duration?:number};
+  animations?: {name:string; type:string; start?:number; duration:number}[];
   text?: string;
   origin?: string;
 }
@@ -17,10 +27,19 @@ export interface Snapshot {
   session_id: string;
   fps: number;
   canvas: { width: number; height: number };
-  tracks: { id: string; kind: string; name?: string }[];
+  tracks: { id: string; kind: string; name?: string; muted?: boolean }[];
   segments: Segment[];
 }
+export interface SequenceData extends Omit<Snapshot, 'revision'|'session_id'> {
+  name: string;
+  duration_us: number;
+}
+export interface Layout {
+  main: SequenceData;
+  children: Record<string, SequenceData>;
+}
 export interface Source {
+  layout?: Layout;
   token: string;
   name: string;
   snapshot: Snapshot;
@@ -40,6 +59,10 @@ export interface Link {
   start: number;
   length: number;
   srcIn?: number;
+  rate?: number;
+  childId?: string;
+  effect?: boolean;
+  hidden?: boolean;
   asset?: string;
 }
 export interface Binding {
@@ -52,6 +75,7 @@ export interface Binding {
 export type Change = { id: string; value: string | number };
 export interface JianyingApi {
   select(): Promise<Source | null>;
+  addFolder(token: string): Promise<Source>;
   resolve(token: string, choices: [string, string][]): Promise<LinkedFile[]>;
   attach(token: string, project: string, timeline: string, links: Link[]): Promise<void>;
   binding(project: string): Promise<Binding | null>;
@@ -61,7 +85,7 @@ export interface JianyingApi {
 }
 export function mediaKind(kind: string) {
   if (kind === 'video') return 'video';
-  if (kind === 'photo') return 'image';
+  if (kind === 'photo' || kind === 'sticker') return 'image';
   if (['audio', 'sound', 'extract_music', 'text_to_audio', 'video_original_sound'].includes(kind)) return 'audio';
 }
 export function operation(s: Segment) {

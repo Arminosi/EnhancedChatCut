@@ -3,7 +3,7 @@ import { promisify } from 'node:util';
 import { join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
-import type { Segment, Snapshot } from '../shared/jianying.ts';
+import type { Segment, Snapshot, Layout } from '../shared/jianying.ts';
 
 const run = promisify(execFile);
 export function bridge(home: string) {
@@ -51,6 +51,17 @@ export function bridge(home: string) {
         const error = e as { code?: string; stderr?: string };
         if (error.code === 'ENOENT') throw new Error('找不到 jybridge。请设置 JYBRIDGE_BIN 后重新启动桌面端。');
         throw new Error(error.stderr?.slice(-500) || '无法创建工作副本，请关闭草稿并检查版本。');
+      }
+    },
+    async manifest(revision: string): Promise<Layout | undefined> {
+      try {
+        const { stdout } = await run(command, ['editor-manifest'], { env, timeout: 60000, maxBuffer: 32 * 1024 * 1024 });
+        const data = JSON.parse(stdout);
+        if (data.revision !== revision) throw new Error('读取素材期间工作副本已变化');
+        return { main: data.main, children: data.children };
+      } catch (error) {
+        if (/invalid choice: .editor-manifest/.test((error as {stderr?:string}).stderr ?? '')) return undefined;
+        throw error;
       }
     },
     async files() {

@@ -1,10 +1,12 @@
-import { mediaKind, operation, type Binding, type Change, type Link, type Snapshot } from '../../shared/jianying';
+import { buildLayout } from './layout';
+import { type Layout, mediaKind, operation, type Binding, type Change, type Link, type Snapshot } from '../../shared/jianying';
 import { applyWordOverrides, resolveCaptionProjection } from '../captions/resolve';
 import { makeDraft } from '../editor/store';
 import { activeTimeline, captionTrackEntries, type MediaAsset, type ProjectDoc } from '../editor/types';
 import { docFromTimeline } from '../persist/projectStore';
 
-export function buildProject(source: Snapshot, assets: Map<string, MediaAsset>) {
+export function buildProject(source: Snapshot, assets: Map<string, MediaAsset>, layout?: Layout) {
+  if (layout) return buildLayout(layout,assets);
   const { fps, canvas, segments } = source;
   if (![fps, canvas?.width, canvas?.height].every(n => Number.isFinite(n) && n > 0))
     throw new Error('草稿缺少有效画幅或帧率');
@@ -107,15 +109,16 @@ export function review(doc: ProjectDoc, binding: Binding) {
     const label = (s.timeline_start_us / 1e6).toFixed(2) + 's · ' + (title ? '标题' : subtitle ? '字幕' : '音量');
     const cue = cues.get(link.item);
     const item = items.get(link.item);
+    if (link.effect || (link.hidden && subtitle && !cue)) continue;
     const intact = subtitle
       ? cue && cue.track === link.track && cue.start === link.start && cue.end - cue.start === link.length
       : item && item.track === link.track && item.startFrame === link.start && item.durationInFrames === link.length &&
-        (title ? item.kind === 'text' : item.sourceAssetId === link.asset && (item.srcInFrame ?? 0) === link.srcIn &&
-          (item.playbackRate ?? 1) === 1);
+        (title ? item.kind === 'text' : (link.childId ? item.timelineId === link.childId : item.sourceAssetId === link.asset) && (item.srcInFrame ?? 0) === link.srcIn &&
+          (item.playbackRate ?? 1) === (link.rate ?? 1));
     if (!intact) { skipped.push(label + ' · 片段已移动、替换、删除或变速'); continue; }
     if (s.kind === 'photo') continue;
     const before = title || subtitle ? s.text ?? '' : s.volume;
-    const value = subtitle ? cue?.text : title ? item?.props?.text : item?.volume ?? 1;
+    const value = subtitle ? cue?.text : title ? item?.props?.text : (item?.volume ?? 1) * (item?.sourceGain ?? 1);
     if (value === before) continue;
     if (!op || (typeof value !== 'string' && typeof value !== 'number') ||
         (typeof value === 'string' && !value.trim()) || (typeof value === 'number' && !(value >= 0 && value <= 1))) {

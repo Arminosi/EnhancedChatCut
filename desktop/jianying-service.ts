@@ -1,19 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { mkdir, readFile, realpath, rename, writeFile, lstat } from 'node:fs/promises';
-import { join, basename, dirname } from 'node:path';
-import { matchMedia } from './jianying-media.ts';
+import { join, basename } from 'node:path';
+import { matchMedia, addMediaDirectory, referenceMedia } from './jianying-media.ts';
 import { bridge } from './jianying-client.ts';
 import { operation, mediaKind, type Binding, type Change, type JianyingApi, type Source, type Segment } from '../shared/jianying.ts';
 
 interface Host {
   root: string;
   select(): Promise<{ source: string; media: string } | null>;
+  approveMedia?(files:string[]): Promise<boolean>;
+  addFolder?(): Promise<string | undefined>;
   confirm(message: string, detail: string): Promise<boolean>;
   importFile(path: string, name: string): Promise<{ src: string; contentHash: string }>;
   reveal(path: string): Promise<void>;
 }
 interface RecordFile { token: string; binding: Binding; previous?: Segment[] }
-interface Pending { source: Source; media: string }
+interface Pending { source: Source; paths: Map<string,string> }
 function id(value: string) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(value)) throw new Error('无效的工程标识');
   return value;
@@ -120,28 +122,46 @@ export function createJianyingService(host: Host): JianyingApi {
       await mkdir(path, { recursive: true, mode: 0o700 });
       const client = bridge(path);
       await client.fork(dirs.source, media);
+      const paths = new Map<string,string>();
       const source = await client.using(async () => {
         const { snapshot } = await client.read();
-        const files = await client.files();
-        const suggestions = await matchMedia(join(path, 'draft'), snapshot.segments, files);
-        return { token, name: basename(dirs.source), snapshot, files, suggestions };
+        const layout = await client.manifest(snapshot.revision);
+        const copy = join(path, 'draft');
+        const hints = layout ? await referenceMedia(layout, await realpath(dirs.source), copy, paths, host.approveMedia) : [];
+        if (!layout || media !== await realpath(dirs.source)) await addMediaDirectory(paths, media);
+        const files = [...paths.keys()];
+        const suggestions = layout ? hints : await matchMedia(copy, snapshot.segments, files);
+        return { token, name: basename(dirs.source), snapshot, files, suggestions, layout };
       });
-      // A cancelled import must not retain unlimited timeline snapshots.
       pending.clear();
-      pending.set(token, { source, media });
+      pending.set(token, { source, paths });
+      return source;
+    },
+    async addFolder(token) {
+      const {source, paths} = staged(token);
+      const dir = await host.addFolder?.();
+      if (dir) {
+        await addMediaDirectory(paths,dir);
+        const names = await matchMedia(join(home(token), 'draft'),source.snapshot.segments,[...paths.keys()]);
+        source.files = [...paths.keys()];
+        source.suggestions = [...new Map([...names, ...source.suggestions])];
+      }
       return source;
     },
     async resolve(token, choices) {
-      const { source, media } = staged(token);
-      const assets = new Set(source.snapshot.segments.filter(s => mediaKind(s.kind)).map(s => s.asset_id));
+      const { source, paths } = staged(token);
+      const timelines = source.layout ? [source.layout.main,...Object.values(source.layout.children)] : [source.snapshot];
+      const assets = new Set(timelines.flatMap(t => t.segments.filter(s => !s.child && mediaKind(s.kind)).map(s => s.asset_id)));
       const result = [];
-      for (const [assetId, name] of choices) {
-        if (!assets.delete(assetId) || !source.files.includes(name) || basename(name) !== name)
-          throw new Error('请从已授权的素材列表选择');
-        const path = join(media, name);
-        if (!(await lstat(path)).isFile() || dirname(await realpath(path)) !== media) throw new Error('素材路径已变化');
-        const { src, contentHash } = await host.importFile(path, name);
-        result.push({ assetId, name, src, hash: contentHash });
+      const cache = new Map<string, Awaited<ReturnType<Host['importFile']>>>();
+      for (const [assetId,name] of choices) {
+        const path = paths.get(name);
+        if (!assets.delete(assetId) || !path || basename(name) !== name) throw new Error('请从已授权的素材列表选择');
+        if (!(await lstat(path)).isFile() || (await realpath(path)).normalize() !== path.normalize())
+          throw new Error('素材路径已变化');
+        const file = cache.get(path) ?? await host.importFile(path, basename(path));
+        cache.set(path,file);
+        result.push({ assetId, name, src:file.src, hash:file.contentHash });
       }
       return result;
     },

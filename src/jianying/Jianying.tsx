@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { mediaKind, type Binding, type Source } from '../../shared/jianying';
 import { kindOfDescriptor, probeMediaSource } from '../media/mediaProbe';
+import { normalizeUploadedVideo } from '../media/upload';
 import { createProject } from '../persist/projectStore';
 import type { MediaAsset, ProjectDoc } from '../editor/types';
 import { buildProject, review } from './adapter';
@@ -26,6 +27,11 @@ function Modal({ title, busy, close, children }: {
 const label = (n: unknown) => typeof n === 'number' ? Math.round(n * 1000) / 10 + '%' : String(n);
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
+function mediaRows(source: Source) {
+  const timelines = source.layout ? [source.layout.main,...Object.values(source.layout.children)] : [source.snapshot];
+  return timelines.flatMap(t => t.segments).filter(s => !s.child && mediaKind(s.kind));
+}
+
 export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
   const api = window.openChatCutDesktop?.jianying;
   const [source, setSource] = useState<Source>();
@@ -34,21 +40,21 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
   const [choices, setChoices] = useState(new Map<string, string>());
   if (!api) return null;
   const rows = new Map<string, { kind: string; start: number }>();
-  for (const s of source?.snapshot.segments ?? []) {
+  for (const s of source ? mediaRows(source) : []) {
     const kind = mediaKind(s.kind);
     if (kind && !rows.has(s.asset_id)) rows.set(s.asset_id, { kind, start: s.timeline_start_us });
   }
-  async function select() {
+  async function select(extra = false) {
     setBusy(true);
     setError('');
-    setChoices(new Map());
+    if (!extra) setChoices(new Map());
     try {
-      const picked = await api!.select();
+      const picked = extra && source ? await api!.addFolder(source.token) : await api!.select();
       if (!picked) return;
-      const kinds = new Map(picked.snapshot.segments.map(s => [s.asset_id, mediaKind(s.kind)]));
+      const kinds = new Map(mediaRows(picked).map(s => [s.asset_id, mediaKind(s.kind)]));
       const suggestions = picked.suggestions.filter(([id, name]) => kindOfDescriptor(name) === kinds.get(id));
       setSource({ ...picked, suggestions });
-      setChoices(new Map(suggestions));
+      setChoices(extra ? new Map([...suggestions,...choices]) : new Map(suggestions));
     }
     catch (e) { setError(message(e)); }
     finally { setBusy(false); }
@@ -61,14 +67,24 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
       const { snapshot, token } = source;
       const files = await api!.resolve(token, [...choices].filter(([, v]) => v));
       const assets = new Map<string, MediaAsset>();
+      const cache = new Map<string, MediaAsset>();
       for (const file of files) {
+        const known = cache.get(file.src);
+        if (known) { assets.set(file.assetId,known); continue; }
         const kind = kindOfDescriptor(file.name)!;
-        const metadata = await probeMediaSource(file.src, kind, snapshot.fps);
+        const video = kind === 'video' ? await normalizeUploadedVideo(file.src) : undefined;
+        const src = video?.src ?? file.src;
+        const metadata = await probeMediaSource(src, kind, snapshot.fps);
+        if (video) {
+          if (!metadata.width || !metadata.height) throw new Error(file.name + ' 无法解码，请重新选择素材');
+          if (video.durationSeconds) metadata.durationInFrames = Math.round(video.durationSeconds * snapshot.fps);
+        }
         assets.set(file.assetId, { ...metadata, kind, name: file.name, sourceFilename: file.name,
-          id: crypto.randomUUID(), src: file.src, sourceContentHash: file.hash || undefined });
+          id: crypto.randomUUID(), src, sourceContentHash: file.hash || undefined });
+        cache.set(file.src,assets.get(file.assetId)!);
       }
-      const { doc, links, skipped } = buildProject(snapshot, assets);
-      if (skipped && !window.confirm('有 ' + skipped + ' 个未匹配、变速或不支持的片段只在副本中保留。继续导入其余 ' + links.length + ' 个片段？')) return;
+      const { doc, links, skipped } = buildProject(snapshot, assets, source.layout);
+      if (skipped && !window.confirm('有 ' + skipped + ' 个未匹配或不支持的片段只在副本中保留。继续导入？')) return;
       const project = await createProject(source.name + ' · 剪映', doc);
       try { await api!.attach(token, project.id, doc.activeTimelineId, links); }
       catch (e) { throw new Error('工程已创建但关联失败。' + message(e)); }
@@ -78,15 +94,18 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
     finally { setBusy(false); }
   }
   return <>
-    <button className="jy-trigger" disabled={busy} onClick={select}>{busy ? '读取中…' : '导入剪映草稿'}</button>
+    <button className="jy-trigger" disabled={busy} onClick={() => select()}>{busy ? '读取中…' : '导入剪映草稿'}</button>
     {(source || error) && <Modal title={source?.name || '剪映草稿'} busy={busy} close={() => { setSource(undefined); setError(''); }}>
       {source && <>
         <p>活动时间线 · {source.snapshot.segments.length} 个片段 · {source.snapshot.fps} fps</p>
-        <p>请核对素材 ID、片段时间与文件名。未匹配的素材、特效及样式保留在副本中，预览可能与剪映不同。</p>
-        {source.suggestions.length > 0 && <div className="jy-row">
-          <span>按草稿文件名建议匹配 {source.suggestions.length} 项 · 可逐项调整</span>
+        {source.layout && <p>包含 {Object.keys(source.layout.children).length} 条子时间线。剪映专属效果、蒙版与字体的预览可能有差异。</p>}
+        <div className="jy-row">
+          <span>素材引用已匹配 {[...choices.values()].filter(Boolean).length} / {rows.size}</span>
+          <button disabled={busy} onClick={() => select(true)}>补充素材文件夹</button>
+        </div>
+        <details open={source.suggestions.length < rows.size}>
+          <summary>核对或调整素材</summary>
           <button disabled={busy} onClick={() => setChoices(new Map())}>清空选择</button>
-        </div>}
         {[...rows].map(([key, row]) => <label className="jy-row" key={key}>
           <span title={key}>{({video:'视频',audio:'音频',image:'图片'} as Record<string,string>)[row.kind]} · {(row.start/1e6).toFixed(2)}s · {key.slice(0,10)}</span>
           <select disabled={busy} value={choices.get(key) ?? ''} onChange={e => setChoices(new Map(choices).set(key,e.target.value))}>
@@ -94,6 +113,7 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
             {source.files.filter(f => kindOfDescriptor(f) === row.kind).map(f => <option key={f} value={f}>{f}</option>)}
           </select>
         </label>)}
+        </details>
       </>}
       {error && <p role="alert">{error}</p>}
       {source && <div className="jy-row"><span>原稿只读</span><button className="jy-primary" disabled={busy} onClick={load}>{busy ? '导入中…' : '创建关联工程'}</button></div>}

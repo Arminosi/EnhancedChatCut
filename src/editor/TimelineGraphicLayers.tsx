@@ -77,6 +77,10 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
   const textNode = (
     <div style={{
       color,
+      ...(item.jianying && Array.isArray(props.gradient) && props.gradient.length > 1 ? {
+        backgroundImage:'linear-gradient(' + props.gradient.join(',') + ')',
+        backgroundClip:'text',WebkitTextFillColor:'transparent',
+      } : {}),
       fontSize,
       fontWeight,
       fontStyle,

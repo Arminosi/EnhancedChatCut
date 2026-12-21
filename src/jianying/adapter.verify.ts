@@ -45,3 +45,48 @@ const lane = captionsOnTrack(activeTimeline(copy), bulk.links[120].track)!;
 assert.equal(lane.words?.[120].text, 'Line 120');
 assert.equal(lane.words?.[120].id, bulk.links[120].item);
 console.log('PASS · 121 cue identities persisted');
+
+const nested = { ...snapshot, name:'nested', duration_us:2000000, tracks:[{id:'v',kind:'video'}], segments:[snapshot.segments[0]!] };
+const layout = {
+  main:{ ...nested, tracks:[{id:'v',kind:'video',muted:true},{id:'a',kind:'audio'},{id:'fx',kind:'effect'}],
+    segments:[
+      {...base,id:'seq',kind:'video',track_id:'v',child:'child',speed:1.25},
+      {...base,id:'audio',kind:'text_to_audio',track_id:'a',volume:3.2,speed:1.1,asset_id:'wav'},
+      {...base,id:'fx',kind:'video_effect',track_id:'fx',visible:false,effect:{name:'模糊',params:{}}},
+    ]},
+  children:{child:nested},
+};
+const full = buildProject(layout.main,new Map([
+  ['a',{kind:'video',id:'m',name:'v.mp4',durationInFrames:100,src:'/media/uploads/v.mp4'}],
+  ['wav',{kind:'audio',id:'sound',name:'s.wav',durationInFrames:100,src:'/media/uploads/s.wav'}],
+]),layout);
+assert.equal(full.skipped,0);
+assert.equal(full.links.length,3);
+const {migrateProjectDoc} = await import('../persist/projectStore');
+const saved = migrateProjectDoc(JSON.parse(JSON.stringify(full.doc)))!;
+const main = activeTimeline(saved);
+assert.equal(saved.timelines.length,2);
+assert.equal(main.items[0]!.timelineId,saved.timelines[1]!.id);
+assert(main.tracks![main.items[0]!.track]!.muted);
+assert.equal(main.items[1]!.playbackRate,1.1);
+assert.equal(main.items[1]!.sourceGain,3.2);
+assert(main.tracks![main.items[2]!.track]!.hidden);
+assert.deepEqual(review(saved,{snapshot:layout.main,links:full.links,name:'test',timeline:main.id}),{changes:[],skipped:[]});
+console.log('PASS · nested timeline, retime, source gain, mute, disabled effect, persistence');
+
+const cues = {
+  ...nested, tracks:[{id:'captions',kind:'text'}],
+  segments:[0,1,2].map(n => ({...base,kind:'subtitle',id:'w'+n,track_id:'captions',text:'cue '+n,
+    timeline_start_us:n*2000000, timeline_duration_us:1000000,visible:n!==1,
+    placement:{transform:{x:0,y:-0.6+n*0.1}},style:{size:5}})),
+};
+const sub = buildProject(cues,new Map(),{main:cues,children:{}});
+const subtitles = captionsOnTrack(activeTimeline(sub.doc),sub.links[0]!.track)!;
+assert.equal(subtitles.styleOverride!.fontSize,0.05);
+const {findCaptionPreviewTarget: captionPreviewTarget} = await import('../captions/captionPreviewTarget');
+assert.equal(captionPreviewTarget(subtitles,[],25,1250),null);
+assert.equal(captionPreviewTarget(subtitles,[],25,2200),null);
+const last = captionPreviewTarget(subtitles,[],25,4200)!;
+assert(Math.abs(last.layout!.offsetYRatio!-0.2)<1e-6);
+assert.deepEqual(review(sub.doc,{snapshot:cues,links:sub.links,name:'sub',timeline:sub.doc.activeTimelineId}),{changes:[],skipped:[]});
+console.log('PASS · varying caption positions, exact cue end and hidden cue');

@@ -1,8 +1,8 @@
 import assert from 'node:assert/strict';
-import { mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, realpath, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { matchMedia } from './jianying-media.ts';
+import { matchMedia, referenceMedia } from './jianying-media.ts';
 
 const dir = await mkdtemp(join(tmpdir(), 'jy-match-'));
 try {
@@ -17,5 +17,22 @@ try {
   assert.deepEqual(await matchMedia(dir, segments, files), [['v', 'ok.mp4']]);
   await writeFile(index, '{');
   assert.deepEqual(await matchMedia(dir, segments, files), []);
+  const root = await realpath(dir);
+  const copy = join(root,'work');
+  await mkdir(copy);
+  await writeFile(join(copy,'ok.mp4'),'');
+  await writeFile(join(root,'other.mp4'),'');
+  const testLayout = () => ({
+    main:{name:'test',canvas:{width:1,height:1},duration_us:1,fps:30,tracks:[],
+      segments:['##_draftpath_placeholder_id_##/ok.mp4',join(root,'other.mp4'),'../other.mp4'].map(
+        (media_path,i) => ({...segments[0]!,asset_id:String(i),media_path}))},children:{},
+  });
+  const paths = new Map<string,string>();
+  const denied = testLayout();
+  assert.deepEqual(await referenceMedia(denied,join(root,'original'),copy,paths,async () => false),[['0','ok.mp4']]);
+  assert(!JSON.stringify(denied).includes('media_path'));
+  assert.deepEqual(await referenceMedia(testLayout(),join(root,'original'),copy,paths,async files => {
+    assert.deepEqual(files,[join(root,'other.mp4')]); return true;
+  }),[['0','ok.mp4'],['1','other.mp4']]);
   console.log('PASS · exact approved names only, ambiguous and missing metadata skipped');
 } finally { await rm(dir, { recursive: true, force: true }); }

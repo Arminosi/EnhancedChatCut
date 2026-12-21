@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { CaptionLayout, CaptionMotionPreset, CaptionPage, CaptionsData, CaptionTemplate } from './types';
 import type { CaptionStyle } from './styles';
-import { currentWordIndex, activeTranslation, joinCaptionWords } from './types';
+import { layoutForCue, currentWordIndex, activeTranslation, joinCaptionWords } from './types';
 import type { TimelineItem } from '../editor/types';
 import { laneGroupsFromPages, type LanePage } from './lanes';
 import { activeCaptionPages, buildCaptionPages } from './captionPages';
@@ -34,13 +34,14 @@ function SingleStreamCaptions({ captions, items, ms, width, height, fps }: { cap
 
   const pages = useMemo(() => buildCaptionPages(captions, items, fps), [captions, items, fps]);
   const page = activeCaptionPages(pages, ms)[0]?.page;
-  if (!page) return null;
+  if (!page || (captions.cueOffsets && ms >= page.end)) return null;
+  const layout = layoutForCue(captions,page.words[0]?.id);
   const curIdx = currentWordIndex(page, ms);
   const translated = captions.bilingual && captions.translation ? activeTranslation(captions.translation, ms) : null;
 
   return (
     <AbsoluteFill style={CAPTION_OVERLAY_STYLE}>
-      <div style={containerStyle(preset, captions.template, width, height, captions.layout)}>
+      <div style={containerStyle(preset, captions.template, width, height, layout)}>
         <div style={captionPageMotionStyle(captions.motionPreset, page, ms)}>
           {preset.wholeLine ? (
             <WholeLineCaption

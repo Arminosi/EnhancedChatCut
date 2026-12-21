@@ -8,6 +8,7 @@ export const TRACK_ORDER: TrackId[] = ['V2', 'V1', 'A1', 'A2'];
 
 /** per-track state (edit_track). The map key is the stable track id. */
 export interface TrackFlags {
+  jianyingTrackId?: string;
   kind?: TrackKind;
   name?: string;
   /** Caption payload owned by this caption track. */

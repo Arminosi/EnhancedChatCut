@@ -142,6 +142,7 @@ async function invokeDesktopUpdate(
 
 const api: OpenChatCutDesktopApi = {
   jianying: {
+    addFolder: (...args) => ipcRenderer.invoke('enhanced:jianying:addFolder', ...args),
     select: (...args) => ipcRenderer.invoke('enhanced:jianying:select', ...args),
     resolve: (...args) => ipcRenderer.invoke('enhanced:jianying:resolve', ...args),
     attach: (...args) => ipcRenderer.invoke('enhanced:jianying:attach', ...args),

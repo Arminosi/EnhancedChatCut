@@ -134,6 +134,7 @@ export interface ClipEffect {
 }
 
 export interface TimelineItem extends TranscriptCarrier {
+  jianying?: { segment: import('../../shared/jianying.js').Segment; disabled: boolean };
   id: string;
   track: TrackId;
   startFrame: number;
@@ -173,6 +174,7 @@ export interface TimelineItem extends TranscriptCarrier {
   multicamAngleId?: string;
   /** 0..1 playback volume (default 1) — audio + video */
   volume?: number;
+  sourceGain?: number;
   /** source in-point (frames) for video/audio trimming or a nested sequence source window */
   srcInFrame?: number;
   /** fade in/out durations (frames): opacity ramp for visual clips, volume ramp

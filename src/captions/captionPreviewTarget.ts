@@ -4,7 +4,7 @@ import { buildCues, cueTextPatch, type CueRow } from './captionCues';
 import { buildLaneGroups } from './lanes';
 import { isManualCaptionEntry, removeManualCue, updateManualCue } from './manualCaptions';
 import { effectivePreset } from './renderStyles';
-import type { CaptionLayout, CaptionsData } from './types';
+import { layoutForCue, type CaptionLayout, type CaptionsData } from './types';
 
 const LINGER_MS = 1_500;
 
@@ -110,8 +110,9 @@ export function findCaptionPreviewTarget(
   const rows = singleRows ?? buildCues(captions, items, fps);
   const cueIndex = activeCueIndex(rows, ms);
   const cue = rows[cueIndex];
+  if (cue && captions.cueOffsets && ms >= cue.end) return null;
   return cue
-    ? { kind: 'single', key: `single:${cue.id}`, pageId: cue.id, cue, cueIndex, rows, preset: effectivePreset(captions), layout: captions.layout }
+    ? { kind: 'single', key: `single:${cue.id}`, pageId: cue.id, cue, cueIndex, rows, preset: effectivePreset(captions), layout: layoutForCue(captions,captions.words?.[cue.srcIdxs[0]!]?.id) }
     : null;
 }
 

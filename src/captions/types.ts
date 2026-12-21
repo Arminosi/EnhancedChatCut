@@ -58,6 +58,8 @@ export interface CaptionsData {
   sourceMode?: 'item' | 'timeline';
   /** standalone fallback source words (source ms) when no item is referenced */
   words?: TranscriptWord[];
+  /** Imported cues use exact end times, with offsets relative to the editable track layout. */
+  cueOffsets?: Record<string, {x:number; y:number}>;
   /** timeline offset (frames) for the standalone words */
   offsetFrames?: number;
   /** bilingual: show a translated second line under the original */
@@ -167,6 +169,13 @@ export interface CaptionPerSource {
   /** The upper limit of the number of words per page of the lane itself (approximate mapping of perSource.maxLines: paging according to the number of words in this codebase,
    * No progressive typesetting engine → maxLines × template wordsPerPage, customized approximation and noted). */
   maxLines?: number;
+}
+
+export function layoutForCue(captions: CaptionsData, id?: string) {
+  const delta = id && captions.cueOffsets?.[id];
+  const layout = captions.layout;
+  return delta ? {...layout, offsetXRatio:(layout?.offsetXRatio ?? 0)+delta.x,
+    offsetYRatio:(layout?.offsetYRatio ?? 0)+delta.y} : layout;
 }
 
 export interface CaptionPage {

@@ -9,6 +9,7 @@ import { timelineItemAssetId } from './mediaAssetUsage';
 import { captionOverlayVisible, captionTrackEntries, CSS_TRANSITION_TYPES, isAudioTransition, isRasterMediaKind, isVisualItemKind, timelineTrackIds, trackKind } from './types';
 import { previewTextEditFields } from '../components/preview/previewTextEdit';
 import type { AspectFit, CssTransitionType, GlslTransitionType, ProjectDoc, Timeline, TimelineItem, TimelineState, TransitionDirection } from './types';
+import { volumeAtFrame } from './keyframes';
 import { sourceFrameAt } from './sourceLimit';
 import { nestedSequenceFrom, resolveTimelineRenderPlan, SequenceGraphError, type SequenceGraphLimits } from './sequenceGraph';
 import { PreviewTransitionIn } from './transitionPreview.tsx';
@@ -27,7 +28,7 @@ import { isServerVideoDecoder, ServerVideoDecoderContext, type ServerVideoDecode
 
 const GRID = 'repeating-conic-gradient(#242424 0% 25%, #1c1c1c 0% 50%) 50% / 40px 40px';
 
-function NestedSequenceLayer({ item, project, parentWidth, parentHeight, fit, frameOffset, browserRenderer, sequenceLimits, muted }: {
+function NestedSequenceLayer({ item, project, parentWidth, parentHeight, fit, frameOffset, browserRenderer, sequenceLimits, muted, gain }: {
   item: TimelineItem;
   project?: ProjectDoc;
   parentWidth: number;
@@ -37,6 +38,7 @@ function NestedSequenceLayer({ item, project, parentWidth, parentHeight, fit, fr
   browserRenderer: boolean;
   sequenceLimits?: SequenceGraphLimits;
   muted: boolean;
+  gain: number;
 }) {
   const parentFrame = useCurrentFrame();
   const localFrame = parentFrame + frameOffset;
@@ -74,6 +76,7 @@ function NestedSequenceLayer({ item, project, parentWidth, parentHeight, fit, fr
             browserRenderer={browserRenderer}
             sequenceLimits={sequenceLimits}
             forceMuted={muted}
+            parentGain={gain * volumeAtFrame(item, localFrame)}
           />
         </Sequence>
       </div>
@@ -91,6 +94,7 @@ export type TimelineCompositionProps = Record<string, unknown> & {
   sequenceLimits?: SequenceGraphLimits;
   /** Mute all descendant audio when a containing sequence track is muted. */
   forceMuted?: boolean;
+  parentGain?: number;
   transparent?: boolean;
   /** Use @remotion/media so @remotion/web-renderer can decode media via WebCodecs. */
   browserRenderer?: boolean;
@@ -120,7 +124,7 @@ function SelectedPreviewStatusReporter({ status, listener }: {
   return null;
 }
 
-function TimelineContent({ state, project, transparent, browserRenderer = false, selectedItemId, onSelectedPreviewStatus, sequenceLimits, forceMuted = false }: TimelineCompositionProps) {
+function TimelineContent({ state, project, transparent, browserRenderer = false, selectedItemId, onSelectedPreviewStatus, sequenceLimits, forceMuted = false, parentGain = 1 }: TimelineCompositionProps) {
   const [readyGlWindows, setReadyGlWindows] = useState<Set<string>>(() => new Set());
   const setGlWindowReady = useCallback((key: string, ready: boolean) => {
     setReadyGlWindows((current) => updateReadyGlWindows(current, key, ready));
@@ -146,20 +150,28 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
   const trackIds = timelineTrackIds(state);
   const visualTracks = trackIds.filter((id) => trackKind(state, id) === 'video');
   // hidden track = fully disabled (no picture, no sound)
-  const visual = state.items.filter((it) => isVisualItemKind(it.kind) && visualTracks.includes(it.track) && !isHidden(it.track));
+  const visual = state.items.filter((it) => isVisualItemKind(it.kind) && visualTracks.includes(it.track) && !it.jianying?.disabled && !isHidden(it.track));
   // Paint visual bottom-to-top. Timeline rows are stored top-to-bottom.
   const ordered = [...visual].sort((a, b) => a.track === b.track
     ? a.startFrame - b.startFrame
     : visualTracks.indexOf(b.track) - visualTracks.indexOf(a.track));
-  const audio = state.items.filter((it) => it.kind === 'audio' && it.src && !isHidden(it.track));
+  // Jianying can vary stacking order per segment within a single track.
+  // Only re-sort imported slots while the clips remain on their source lanes.
+  const originalLane = (i: TimelineItem) => !!i.jianying &&
+    state.tracks?.[i.track]?.jianyingTrackId === i.jianying.segment.track_id;
+  const imported = ordered.filter(originalLane).sort((a,b) =>
+    (a.jianying!.segment.render_index ?? 0) - (b.jianying!.segment.render_index ?? 0));
+  let layer = 0;
+  for (let i = 0; i < ordered.length; i++) if (originalLane(ordered[i]!)) ordered[i] = imported[layer++]!;
+  const audio = state.items.filter((it) => it.kind === 'audio' && it.src && !it.jianying?.disabled && !isHidden(it.track));
   const captionEntries = captionTrackEntries(state);
   const anchorRanges = state.items.filter((item) => state.tracks?.[item.track]?.role === 'anchor'
-    && !isHidden(item.track) && !isMuted(item.track) && !!item.src)
+    && !item.jianying?.disabled && !isHidden(item.track) && !isMuted(item.track) && !!item.src)
     .map((item) => [item.startFrame, item.startFrame + item.durationInFrames] as const);
   const duckGain = (track: TimelineItem['track'], frame: number): number => {
     const config = state.tracks?.[track];
-    if (config?.role !== 'follower' || !anchorRanges.some(([from, to]) => frame >= from && frame < to)) return 1;
-    return 10 ** ((config.audioRouting?.duckDepthDb ?? -12) / 20);
+    if (config?.role !== 'follower' || !anchorRanges.some(([from, to]) => frame >= from && frame < to)) return parentGain;
+    return parentGain * 10 ** ((config.audioRouting?.duckDepthDb ?? -12) / 20);
   };
   const fit: AspectFit = state.fit ?? 'contain';
   // Preview mounts each clip 1s in advance (freezes first frame + transparency): video elements seek/decode in advance, GL compiles in advance,
@@ -274,7 +286,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
     // effects/transitions/animations keeps its own element and breaks the run.
     const runs: TimelineItem[][] = [];
     for (const item of group) {
-      const shareable = shareableVisualItem({
+      const shareable = !item.jianying && shareableVisualItem({
         item,
         hasGlEffect: !!firstGlEffect(item),
         hasBackgroundFill: isBackgroundFillActive(state, item),
@@ -315,7 +327,32 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
           browserRenderer={browserRenderer}
         />
       ))}
-      {ordered.map((item) => {
+      {ordered.map((item, index) => {
+        const effect = item.jianying?.segment.effect;
+        if (effect?.name === '放大镜') {
+          const p = effect.params;
+          const center = ((p.effects_adjust_horizontal_shift ?? 0.5)*100) + '% ' +
+            ((p.effects_adjust_vertical_shift ?? 0.5)*100) + '%';
+          const below = ordered.slice(0,index).filter(i => !i.jianying?.segment.effect);
+          return <Sequence key={item.id} from={item.startFrame} durationInFrames={item.durationInFrames}>
+            <AbsoluteFill style={{clipPath:'circle(' + (p.effects_adjust_size ?? 0.2)*state.height + 'px at ' + center + ')'}}>
+              <AbsoluteFill style={{transformOrigin:center,transform:'scale(' + (1+(p.effects_adjust_intensity ?? 0.2)*4) + ')'}}>
+                <Sequence from={-item.startFrame}>
+                  <TimelineContent project={project} browserRenderer={browserRenderer} sequenceLimits={sequenceLimits}
+                    forceMuted transparent state={{...state, items:below, tracks:Object.fromEntries(
+                      visualTracks.map(t => [t,state.tracks?.[t] ?? {kind:'video'}])),trackOrder:visualTracks,
+                      captions:null, watermark:undefined, transitions:[]}} />
+                </Sequence>
+              </AbsoluteFill>
+            </AbsoluteFill>
+          </Sequence>;
+        }
+        if (effect?.name === '模糊') {
+          const blur = (effect.params.effects_adjust_blur ?? 0.2)*state.height*0.05;
+          return <Sequence key={item.id} from={item.startFrame} durationInFrames={item.durationInFrames}>
+            <AbsoluteFill style={{backdropFilter:'blur(' + blur + 'px)'}} />
+          </Sequence>;
+        }
         if (sharedVisualIds.has(item.id)) return null;
         const eb = extendBefore.get(item.id) ?? 0;
         const ea = extendAfter.get(item.id) ?? 0;
@@ -330,7 +367,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
           <ClipWrapper item={item} frameOffset={-eb} hiddenByCaptions={hiddenByCaptions}>
             {(borderRadius) => item.kind === 'sequence'
               ? <VisualClipSurface item={item} fit={fit} canvasW={state.width} canvasH={state.height} borderRadius={borderRadius}>
-                  <NestedSequenceLayer item={item} project={project} parentWidth={state.width} parentHeight={state.height} fit={fit} frameOffset={-eb} browserRenderer={browserRenderer} sequenceLimits={sequenceLimits} muted={isMuted(item.track)} />
+                  <NestedSequenceLayer item={item} project={project} parentWidth={state.width} parentHeight={state.height} fit={fit} frameOffset={-eb} browserRenderer={browserRenderer} sequenceLimits={sequenceLimits} muted={isMuted(item.track)} gain={parentGain} />
                 </VisualClipSurface>
               : item.kind === 'motion-graphic'
               ? <ItemLayer item={item} canvasW={state.width} canvasH={state.height} fit={fit} borderRadius={borderRadius} />
@@ -402,7 +439,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
           browserRenderer={browserRenderer}
         />
       ))}
-      {captionEntries.map(({ id, captions }) => captions?.enabled
+      {captionEntries.map(({ id, captions }) => captions?.enabled && !isHidden(id)
         ? <CaptionsLayer key={id} captions={captions} items={state.items} />
         : null)}
       {state.watermark?.enabled && state.watermark.text
