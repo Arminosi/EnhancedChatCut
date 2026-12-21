@@ -215,6 +215,14 @@ def apply_changes(root, changes, uid, touch):
         if "track" in f and f["track"] != t["id"]:
             dest = tracks[f["track"]]
             require(dest["type"] == t["type"])
+            # Jianying uses "text" or "mixed" for both titles and subtitles.
+            # Classify by material, including tracks emptied earlier in this edit.
+            source_kind = local[s["material_id"]]["type"]
+            if source_kind in ("subtitle", "text"):
+                kinds = {local[row["material_id"]]["type"] for row in dest.get("segments", [])}
+                if not kinds:
+                    kinds = {"subtitle" if dest.get("flag") in (1, 2) else "text"}
+                require(kinds == {source_kind}, "INVALID_ARGUMENT", "字幕和普通文字不能跨类型换轨")
             t["segments"].remove(s)
             dest.setdefault("segments", []).append(s)
             s["track_render_index"] = list(tracks).index(f["track"])

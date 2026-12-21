@@ -27,6 +27,7 @@ export interface JianyingExportResponse {
   addedVideos?: number;
   addedAudios?: number;
   captions?: number;
+  titles?: number;
   warnings?: string[];
 }
 
@@ -60,6 +61,7 @@ export function jianyingExportOutcome(
     addedVideos: data.addedVideos,
     addedAudios: data.addedAudios,
     captions: data.captions,
+    ...(data.titles ? { titles: data.titles } : {}),
     warnings: data.warnings ?? [],
     note: 'Draft written to the CapCut/JianYing store. Restart CapCut/JianYing if the project list does not refresh.',
   };

@@ -27,6 +27,23 @@ class EditorPatchTests(unittest.TestCase):
         self.assertFalse(self.caption["words"])
         self.assertEqual(json.loads(self.caption["content"])["styles"][0]["range"], [0, 7])
 
+    def test_keep_caption_and_title_lanes_distinct(self):
+        self.child["tracks"][0]["flag"] = 1
+        self.caption.update(add_type=1, group_id="Auto_test")
+        self.child["materials"]["texts"].append(dict(
+            id="label", type="text", content=self.caption["content"]))
+        self.child["tracks"].append(dict(id="titles", type="text", flag=0, segments=[
+            dict(id="title", target_timerange=dict(duration=1000000), material_id="label")]))
+        for item, track in [("cue", "titles"), ("title", "track")]:
+            with self.assertRaises(BridgeError):
+                self.patch(dict(id=item, sequence="inner", fields=dict(track=track, start=1000000)))
+        self.patch(dict(id="cue", sequence="inner", fields=dict(text="字幕")),
+                   dict(id="title", sequence="inner", fields=dict(text="标题")))
+        self.assertEqual(self.caption["group_id"], "Auto_test")
+        self.assertEqual(self.caption["recognize_task_id"], "reco")
+        self.assertEqual([m["type"] for m in self.child["materials"]["texts"]], ["subtitle", "text"])
+        self.assertEqual([t["flag"] for t in self.child["tracks"]], [1, 0])
+
     def test_split_does_not_share_material(self):
         self.patch(dict(id="cue", sequence="inner", fields=dict(length=500000)),
                    dict(id="part", clone="cue", sequence="inner",

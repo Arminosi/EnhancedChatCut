@@ -8,6 +8,8 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { exportJianyingDraft, type CapcutRunner, type JianyingExportClip } from './jianying-export.ts';
 
+import { finalizeTextTracks, textLanes } from './jianying-subtitles.ts';
+
 const DRAFTS = '/drafts/store';
 const DRAFT = '/drafts/store/occ-verify';
 const STORE_FLAGS = ['--jianying', '--force-write', '--drafts', DRAFTS];
@@ -42,7 +44,7 @@ function recorder(overrides: Partial<Record<string, Reply>> = {}, lengths: Recor
         return { ok: true };
     }
   };
-  return { calls, run, srt, probed, seams: { run, probeDuration } };
+  return { calls, run, srt, probed, seams: { run, probeDuration, finalizeText: async () => {} } };
 }
 
 /** Silent 16-bit mono PCM WAV of `seconds` at 8 kHz — real media for ffprobe. */
@@ -66,6 +68,35 @@ function silentWav(seconds: number): Buffer {
 
 const home = mkdtempSync(join(tmpdir(), 'occ-jianying-commands-'));
 try {
+  const cue = { startMs: 0, endMs: 100, text: '标题', trackName: '同名轨道' };
+  const groups = [...textLanes([cue, { ...cue, kind: 'text' }])];
+  assert.deepEqual(groups.map(g => g.kind), ['subtitle', 'text']);
+  assert.notEqual(groups[0]!.name, groups[1]!.name);
+
+  const segment = (id: string) => ({ id, material_id: 'm' + id });
+  const fresh = {
+    tracks: [['a', 'b'], ['c']].map(ids => ({ type: 'text', flag: 0, segments: ids.map(segment) })),
+    materials: { texts: ['a','b','c'].map(id => ({ id: 'm' + id, type: 'text', content: id })) },
+  };
+  const mirrors = ['draft_content.json', 'draft_info.json'].map(f => join(home, f));
+  const original = JSON.stringify(fresh);
+  for (const path of mirrors) writeFileSync(path, original);
+  const subtitle = { first: 'a', last: 'b', kind: 'subtitle' as const, group: 'import_test', hidden: [false,true] };
+  await assert.rejects(finalizeTextTracks(home, [{ ...subtitle, last: 'wrong' }]), /无法确认/);
+  assert(mirrors.every(path => readFileSync(path,'utf8') === original));
+  await finalizeTextTracks(home, [
+    subtitle, { first: 'c', last: 'c', kind: 'text', group: '', hidden: [false] },
+  ]);
+  for (const path of mirrors) {
+    const doc = JSON.parse(readFileSync(path,'utf8'));
+    assert.equal(doc.tracks[0].flag, 2);
+    assert.equal(doc.tracks[0].segments[1].visible, false);
+    assert.deepEqual(doc.tracks[1], fresh.tracks[1]);
+    assert.deepEqual(doc.materials.texts, fresh.materials.texts.map((m,i) =>
+      i === 2 ? m : { ...m, type: 'subtitle', add_type: 2, group_id: 'import_test' }));
+  }
+  console.log('PASS · imported subtitle groups, title isolation, receipt validation and both draft mirrors');
+
   const master = join(home, 'master.mp4');
   const still = join(home, 'still.png');
   const voice = join(home, 'voice.wav');

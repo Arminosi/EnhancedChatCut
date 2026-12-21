@@ -161,7 +161,8 @@ export function createJianyingService(host: Host): JianyingApi {
           for(const clip of nextClips){
             const t=clip.sequence==='main'?layout.main:layout.children[clip.sequence];
             const row=t?.segments.find(s=>s.id===clip.id);
-            if(!row || row.track_id!==clip.fields.track || (clip.fields.text!=null && row.text!==clip.fields.text) ||
+            if(!row || (clip.type==='subtitle' && row.kind!=='subtitle') ||
+              row.track_id!==clip.fields.track || (clip.fields.text!=null && row.text!==clip.fields.text) ||
               (clip.fields.volume!=null && Math.abs(row.volume-Number(clip.fields.volume))>1e-6) ||
               Math.abs(row.timeline_start_us-Number(clip.fields.start))>Math.ceil(5e5/clip.fps)+1 ||
               Math.abs(row.timeline_duration_us-Number(clip.fields.length))>Math.ceil(1e6/clip.fps)+1)

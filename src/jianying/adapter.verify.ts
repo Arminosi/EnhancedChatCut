@@ -130,3 +130,19 @@ title.props!.color = '#ff0000';
 assert.deepEqual(textRuns(title)[0]!.color,[1,0,0]);
 assert.equal(textRuns(title)[0]!.gradient,null);
 console.log('PASS · editable gradient, opacity, direction, grapheme scope and writeback');
+
+const mixed = { ...cues, duration_us: 6000000, segments: [
+  ...cues.segments, { ...titles.segments[0]!, asset_id: 'title-asset', track_id: 'captions' },
+]};
+const split = buildProject(mixed, new Map(), {main:mixed, children:{}});
+const states = snapshotClips(split.doc);
+assert.deepEqual(states.map(s => s.type).sort(), ['subtitle','subtitle','subtitle','text']);
+assert(states.every(s => s.fields.track === 'captions'));
+const { jianyingDraftPayload } = await import('../export/jianyingDraftRequest');
+const exported = jianyingDraftPayload(split.doc).captions;
+assert.deepEqual(exported.map(c => [c.text, c.kind ?? 'subtitle', !!c.hidden]), [
+  ['cue 0','subtitle',false], ['测试','text',false],
+  ['cue 1','subtitle',true], ['cue 2','subtitle',false],
+]);
+assert.notEqual(exported[0]!.trackName, exported[1]!.trackName);
+console.log('PASS · mixed native track, hidden subtitle, distinct title and caption exports');

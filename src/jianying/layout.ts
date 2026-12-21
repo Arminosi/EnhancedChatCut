@@ -58,8 +58,16 @@ export function buildLayout(layout: Layout, assets: Map<string, MediaAsset>) {
     const tracks: Record<string,TrackFlags> = {};
     const lanes = {video: [] as string[], audio: [] as string[], caption: [] as string[]};
     const items: TimelineItem[] = [];
-    for (const t of data.tracks) {
+    // Split mixed source tracks for editing while keeping the native track ID
+    // on both lanes so a writeback never converts a subtitle to a title.
+    const groups = data.tracks.flatMap(t => {
       const rows = segments.filter(s => s.track_id === t.id);
+      const cues = rows.filter(s => s.kind === 'subtitle');
+      return cues.length && cues.length !== rows.length
+        ? [{t, rows: cues}, {t, rows: rows.filter(s => s.kind !== 'subtitle')}]
+        : [{t, rows}];
+    });
+    for (const {t, rows} of groups) {
       const track = uid('track');
       const kind = t.kind === 'audio' ? 'audio' : rows.length && rows.every(s => s.kind === 'subtitle') ? 'caption' : 'video';
       lanes[kind].push(track);

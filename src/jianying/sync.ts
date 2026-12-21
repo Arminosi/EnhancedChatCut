@@ -32,7 +32,7 @@ export function snapshotClips(doc:ProjectDoc,prior:ClipState[]=[]){
     for(const i of t.items){
       const s=i.jianying?.segment, before=byItem.get(i.id);
       const track=t.tracks?.[i.track];
-      const type=i.kind==='text'?'text':i.kind;
+      const type=i.kind==='text' && s?.kind==='subtitle' ? 'subtitle' : i.kind;
       result.push({item:i.id,timeline:t.id,sequence,id:before?.id??s?.id??'',type,
         asset:i.sourceAssetId,material:s?.asset_id, fps:t.fps,
         fields:{...fields(i,t.height),track:track?.jianyingTrackId,start:us(i.startFrame),
@@ -74,6 +74,9 @@ export function reviewAll(doc:ProjectDoc,binding:Binding){
     const label=display(c);
     const template=b??before.find(r=>r.sequence===c.sequence && r.id===c.id)??
       before.find(r=>r.sequence===c.sequence && r.type===c.type && (c.type==='text'||c.type==='subtitle'||r.asset===c.asset));
+    if(template && c.type!==template.type && [c.type,template.type].includes('subtitle')){
+      skipped.push(label+' · 字幕和普通文字不能互换'); continue;
+    }
     if(!template||c.fps!==template.fps||c.timeline!==template.timeline||!c.fields.track){
       skipped.push(label+' · 需要同一时间线内的原轨道和素材'); continue;
     }

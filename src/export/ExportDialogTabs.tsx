@@ -223,6 +223,7 @@ interface JianyingExportOutcome {
   addedVideos: number;
   addedAudios: number;
   captions: number;
+  titles?: number;
   warnings: string[];
 }
 
@@ -310,6 +311,7 @@ function JianyingTab({ project, base }: { project: ProjectDoc; base: string }) {
                 audios: outcome.addedAudios,
                 captions: outcome.captions,
               })}
+              {!!outcome.titles && <> · {t('文字')} {outcome.titles}</>}
               <br />
               {outcome.draftPath}
               {outcome.warnings.length > 0 && (

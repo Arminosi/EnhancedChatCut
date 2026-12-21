@@ -2,6 +2,8 @@
 // The browser-side agent tool collects the timeline (clip sources, timing,
 // captions) and POSTs it here; this module resolves media URLs to local files
 // and drives capcut-cli to build a real draft in the CapCut/JianYing store.
+import { randomUUID } from 'node:crypto';
+import { finalizeTextTracks, textLanes, type WrittenLane } from './jianying-subtitles.ts';
 import { spawn } from 'node:child_process';
 import { existsSync } from 'node:fs';
 import { mkdtemp, writeFile, rm } from 'node:fs/promises';
@@ -36,6 +38,8 @@ export interface JianyingExportClip {
 }
 
 export interface JianyingExportCaption {
+  kind?: 'text' | 'subtitle';
+  hidden?: boolean;
   startMs: number;
   endMs: number;
   text: string;
@@ -62,9 +66,9 @@ export interface JianyingExportRequest {
 export type CapcutRunner = (args: string[]) => Promise<unknown>;
 
 export interface JianyingExportOptions {
-  /** Verification seam: replaces the capcut-cli child process. */
+  /** Verification seams for the subprocess and fresh draft mirrors. */
   run?: CapcutRunner;
-  /** Verification seam: a media file's duration in µs, null when unreadable. */
+  finalizeText?: typeof finalizeTextTracks;
   probeDuration?: (file: string) => Promise<number | null>;
   /** Verification seams: the machine whose store and file-name rules apply. */
   platform?: NodeJS.Platform;
@@ -81,6 +85,7 @@ export interface JianyingExportResult {
   addedVideos: number;
   addedAudios: number;
   captions: number;
+  titles?: number;
   warnings: string[];
   error?: string;
 }
@@ -467,25 +472,29 @@ async function writeDraft(
     }
     if (await place('add-audio', file, clip)) addedAudios += 1;
   }
-  let captions = 0;
-  const captionTracks = new Map<string, JianyingExportCaption[]>();
-  for (const caption of request.captions ?? []) {
-    if (typeof caption.text !== 'string' || !caption.text.trim() || !(caption.endMs > caption.startMs)) continue;
-    const trackName = caption.trackName || '';
-    const track = captionTracks.get(trackName) ?? [];
-    track.push(caption);
-    captionTracks.set(trackName, track);
-  }
-  for (const [trackName, captionList] of captionTracks) {
-    const { file, dir } = await writeSrtFile(captionList, portrait);
-    try {
-      const trackFlags = trackName ? ['--track-name', trackName] : [];
-      const result = await run(['import-srt', draftPath, file, ...trackFlags, ...captionStyle, ...storeFlags]) as { ok?: boolean; error?: string };
-      if (result?.ok) captions += captionList.length;
-      else warnings.push(`import-srt: ${result?.error || 'failed'}`);
-    } finally {
-      void rm(dir, { recursive: true, force: true }).catch(() => undefined);
+  let captions = 0, titles = 0;
+  const lanes: WrittenLane[] = [];
+  try {
+    for (const { name, kind, cues } of textLanes(request.captions ?? [])) {
+      const { file, dir } = await writeSrtFile(cues, portrait);
+      try {
+        const trackFlags = name ? ['--track-name', name] : [];
+        const result = await run(['import-srt', draftPath, file, ...trackFlags, ...captionStyle, ...storeFlags]) as {
+          ok?: boolean; error?: string; first?: { id: string }; last?: { id: string };
+        };
+        if (!result?.ok) throw Error(result?.error || 'import-srt failed');
+        lanes.push({ first: result.first?.id ?? '', last: result.last?.id ?? '', hidden: cues.map(c => !!c.hidden),
+          kind, group: 'import_' + randomUUID().replaceAll('-', '').slice(0, 12) });
+        if (kind === 'text') titles += cues.length;
+        else captions += cues.length;
+      } finally {
+        await rm(dir, { recursive: true, force: true });
+      }
     }
+    if (lanes.length) await (options.finalizeText ?? finalizeTextTracks)(draftPath, lanes);
+  } catch (e) {
+    return { ok: false, draftName, draftPath, addedVideos, addedAudios, captions: 0, warnings,
+      error: '字幕或文字轨道导出未完成，草稿可能不完整。' + (e instanceof Error ? e.message : String(e)) };
   }
-  return { ok: true, draftName, draftPath, addedVideos, addedAudios, captions, warnings };
+  return { ok: true, draftName, draftPath, addedVideos, addedAudios, captions, ...(titles ? { titles } : {}), warnings };
 }

@@ -39,6 +39,9 @@ export interface JianyingDraftClip {
 }
 
 export interface JianyingDraftCaption {
+  /** Captions default to subtitle for existing requests. Titles must opt into text. */
+  kind?: 'text' | 'subtitle';
+  hidden?: boolean;
   startMs: number;
   endMs: number;
   text: string;
@@ -161,10 +164,23 @@ function placedCaptions(placement: TimelinePlacement, lanes: Map<TrackId, Export
     rootFrame: ms(placement.rootFrame),
   };
   const entries = captionTrackEntries(timeline).filter(({ id }) => lanes.has(id));
-  const cues = entries.flatMap(({ id, captions }) => captions?.enabled
-    ? captionPages(captions, timeline.items, timeline.fps)
-      .map((page) => ({ startMs: page.start, endMs: page.end, text: joinCaptionWords(page.words), trackName: lanes.get(id)?.trackName }))
-    : []);
+  const cues: JianyingDraftCaption[] = [];
+  for (const { id, captions } of entries) {
+    if (!captions?.enabled) continue;
+    const trackName = lanes.get(id)?.trackName;
+    for (const { start, end, words } of captionPages(captions, timeline.items, timeline.fps)) {
+      cues.push({ startMs: start, endMs: end, text: joinCaptionWords(words), trackName });
+    }
+    // A draft can keep disabled cues, unlike a rendered video or standalone SRT.
+    // Only restore hidden native cues, never words removed from a generated transcript.
+    if (captions.jianyingCues) captions.words?.forEach((word, i) => {
+      const override = captions.wordOverrides?.[i];
+      if (!override?.hidden || !word.id || !captions.jianyingCues?.[word.id]) return;
+      const offset = override.timingOffsetMs ?? 0;
+      cues.push({ startMs: word.start + offset, endMs: word.end + offset,
+        text: override.text ?? word.text, trackName, hidden: true });
+    });
+  }
   const legacy = timeline.captions;
   if (legacy?.enabled && !captionTrackEntries(timeline).some(({ captions }) => captions === legacy)) {
     cues.push(...captionPages(legacy, timeline.items, timeline.fps)
@@ -176,7 +192,8 @@ function placedCaptions(placement: TimelinePlacement, lanes: Map<TrackId, Export
     const start = ms(item.startFrame);
     const end = ms(item.startFrame + item.durationInFrames);
     if (item.kind === 'text' && typeof item.props?.text === 'string' && item.props.text.trim()) {
-      cues.push({ startMs: start, endMs: end, text: item.props.text, trackName: lane.trackName });
+      cues.push({ startMs: start, endMs: end, text: item.props.text, trackName: lane.trackName,
+        kind: item.jianying?.segment.kind === 'subtitle' ? 'subtitle' : 'text' });
     }
     if (item.kind !== 'motion-graphic') continue;
     for (const cue of graphicCaptionPages(item)) {

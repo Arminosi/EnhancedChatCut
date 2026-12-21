@@ -487,14 +487,14 @@ def patch(data, actions):
             )
             track = dict(
                 attribute=0,
-                flag=2 if (cue and profile == PROFILE_V12) else 0,
+                flag=2 if cue else 0,
                 id=uid(),
                 is_default_name=False,
                 name="SRT" if cue else "Title",
                 segments=[],
                 type="mixed" if profile == PROFILE_V12 else "text",
             )
-            group_id = f"import_{uid()[:12]}" if (cue and profile == PROFILE_V12) else None
+            group_id = f"import_{uid()[:12]}" if cue else None
             doc.setdefault("tracks", [])
             doc.setdefault("materials", {})
             doc["materials"].setdefault("texts", [])
@@ -517,7 +517,7 @@ def patch(data, actions):
                 material = obj.export_material()
                 material["id"] = uid()
                 material["type"] = "subtitle" if cue else "text"
-                if cue and profile == PROFILE_V12:
+                if cue:
                     material["add_type"] = 2
                     material["group_id"] = group_id
                 doc["materials"]["texts"].append(material)
