@@ -6,6 +6,7 @@ import { bridge } from './jianying-client.ts';
 import { operation, mediaKind, type Binding, type Change, type JianyingApi, type Source, type Segment } from '../shared/jianying.ts';
 
 interface Host {
+  resources?: string;
   root: string;
   select(): Promise<{ source: string; media: string } | null>;
   approveMedia?(files:string[]): Promise<boolean>;
@@ -39,6 +40,7 @@ export function actionsFor(binding: Binding, edits: Change[]) {
 export function createJianyingService(host: Host): JianyingApi {
   const pending = new Map<string, Pending>();
   const home = (token: string) => join(host.root, id(token));
+  const clientFor = (token: string) => bridge(home(token), host.resources);
   const file = (project: string) => join(host.root, 'link-' + id(project) + '.json');
   async function load(project: string): Promise<RecordFile> {
     return JSON.parse(await readFile(file(project), 'utf8'));
@@ -55,7 +57,7 @@ export function createJianyingService(host: Host): JianyingApi {
     try {
       const record = await load(project);
       const { binding, token } = record;
-      const client = bridge(home(token));
+      const client = clientFor(token);
       return await client.using(async () => {
         const { snapshot, actions } = await client.read();
         if (snapshot.session_id !== binding.snapshot.session_id || snapshot.revision !== revision ||
@@ -120,7 +122,7 @@ export function createJianyingService(host: Host): JianyingApi {
       const media = await realpath(dirs.media);
       const path = home(token);
       await mkdir(path, { recursive: true, mode: 0o700 });
-      const client = bridge(path);
+      const client = clientFor(token);
       await client.fork(dirs.source, media);
       const paths = new Map<string,string>();
       const source = await client.using(async () => {

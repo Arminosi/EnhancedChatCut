@@ -1,14 +1,27 @@
 import { execFile } from 'node:child_process';
 import { promisify } from 'node:util';
-import { join } from 'node:path';
+import { delimiter, join } from 'node:path';
 import { Client } from '@modelcontextprotocol/sdk/client/index.js';
 import { StdioClientTransport, getDefaultEnvironment } from '@modelcontextprotocol/sdk/client/stdio.js';
 import type { Segment, Snapshot, Layout } from '../shared/jianying.ts';
 
 const run = promisify(execFile);
-export function bridge(home: string) {
-  const command = process.env.JYBRIDGE_BIN || 'jybridge';
-  const env = { ...getDefaultEnvironment(), JYBRIDGE_HOME: home, PYTHONUTF8: '1' };
+export function bridgeRuntime(resources?: string): {command: string; tools: Record<string, string>} {
+  // Only source builds and test harnesses use an external development installation.
+  if (!resources) return { command: process.env.JYBRIDGE_BIN || 'jybridge', tools: {} };
+  const modules = join(resources, 'app.asar.unpacked', 'node_modules');
+  const command = join(resources, 'jianying-bridge', process.platform === 'win32' ? 'jybridge.exe' : 'jybridge');
+  const tools = { PATH: [
+    join(modules, 'ffmpeg-static'),
+    join(modules, '@ffprobe-installer', process.platform + '-' + process.arch),
+    ...(process.platform === 'win32' ? [process.env.SystemRoot + '\\System32'] : ['/usr/bin', '/bin']),
+  ].join(delimiter) };
+  return { command, tools };
+}
+
+export function bridge(home: string, resources?: string) {
+  const { command, tools } = bridgeRuntime(resources);
+  const env = { ...getDefaultEnvironment(), ...tools, JYBRIDGE_HOME: home, PYTHONUTF8: '1' };
   const client = new Client({ name: 'enhanced-chat-cut', version: '1.0' });
   async function call<T>(name: string, args: Record<string, unknown> = {}): Promise<T> {
     const result = await client.callTool({ name, arguments: args });
@@ -49,7 +62,9 @@ export function bridge(home: string) {
           { env, timeout: 120_000, maxBuffer: 16 * 1024 * 1024 });
       } catch (e) {
         const error = e as { code?: string; stderr?: string };
-        if (error.code === 'ENOENT') throw new Error('找不到 jybridge。请设置 JYBRIDGE_BIN 后重新启动桌面端。');
+        if (resources && ['ENOENT','EACCES','ENOEXEC'].includes(error.code ?? ''))
+          throw new Error('内置剪映组件缺失或无法执行，请使用包含剪映组件的完整安装包。');
+        if (error.code === 'ENOENT') throw new Error('开发环境缺少 jybridge，请配置 JYBRIDGE_BIN。');
         throw new Error(error.stderr?.slice(-500) || '无法创建工作副本，请关闭草稿并检查版本。');
       }
     },

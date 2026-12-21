@@ -151,10 +151,9 @@ function installDesktopPageGuards(win: BrowserWindow, trustedOrigin: string): vo
 }
 
 function registerDesktopHandlers(trustedOrigin: string): void {
-  const localBridge = join(app.getPath('userData'), 'bridge-runtime',
-    ...(process.platform === 'win32' ? ['Scripts', 'jybridge.exe'] : ['bin', 'jybridge']));
-  if (!process.env.JYBRIDGE_BIN && existsSync(localBridge)) process.env.JYBRIDGE_BIN = localBridge;
   const jy = createJianyingService({
+    // Packaged applications run their own helper. The data directory may change per profile.
+    resources: app.isPackaged ? process.resourcesPath : undefined,
     root: join(app.getPath('userData'), 'JianyingWorkspaces'),
     async select() {
       const pick = async (title: string) => (await dialog.showOpenDialog({ title, properties: ['openDirectory'] })).filePaths[0];

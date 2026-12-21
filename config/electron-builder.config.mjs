@@ -69,6 +69,18 @@ export default {
   // Some macOS ffprobe installer tarballs ship the executable with mode 0644.
   // Repair its permissions before the unpacked resources are signed.
   async afterPack({ appOutDir, packager }) {
+    // Local builds stage a standalone helper from a separate, private checkout.
+    // Keep symlinks relative when copying the Python framework before app signing.
+    const helper = process.env.ECC_BRIDGE_BUNDLE;
+    if (helper) {
+      const { access, cp } = await import('node:fs/promises');
+      const { join } = await import('node:path');
+      const root = target.startsWith('darwin-')
+        ? join(appOutDir, packager.appInfo.productFilename + '.app', 'Contents', 'Resources')
+        : join(appOutDir, 'resources');
+      await access(join(helper, target.startsWith('win32-') ? 'jybridge.exe' : 'jybridge'));
+      await cp(helper, join(root, 'jianying-bridge'), { recursive: true, verbatimSymlinks: true });
+    }
     if (!target.startsWith('darwin-')) return;
     const { chmod } = await import('node:fs/promises');
     const { join } = await import('node:path');

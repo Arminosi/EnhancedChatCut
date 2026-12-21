@@ -2,7 +2,22 @@ import assert from 'node:assert/strict';
 import { mkdir, realpath, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { bridgeRuntime } from './jianying-client.ts';
 import { matchMedia, referenceMedia } from './jianying-media.ts';
+
+// Desktop builds must use their own helper even if a stale shell override exists.
+const original = process.env.JYBRIDGE_BIN;
+try {
+  process.env.JYBRIDGE_BIN = '/external/stale/jybridge';
+  const resources = join(tmpdir(), 'A Test.app', 'Contents', 'Resources');
+  const runtime = bridgeRuntime(resources);
+  assert.equal(runtime.command, join(resources, 'jianying-bridge', process.platform === 'win32' ? 'jybridge.exe' : 'jybridge'));
+  assert(runtime.tools.PATH?.includes(join(resources, 'app.asar.unpacked', 'node_modules', 'ffmpeg-static')));
+  assert.equal(bridgeRuntime().command, process.env.JYBRIDGE_BIN);
+} finally {
+  if (original === undefined) delete process.env.JYBRIDGE_BIN;
+  else process.env.JYBRIDGE_BIN = original;
+}
 
 const dir = await mkdtemp(join(tmpdir(), 'jy-match-'));
 try {

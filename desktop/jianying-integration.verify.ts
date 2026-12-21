@@ -14,6 +14,7 @@ const root = await mkdtemp(join(tmpdir(), 'ecc-test-'));
 let approved = false;
 const host = {
   root,
+  resources: process.env.JY_TEST_RESOURCES,
   async select() { return { source, media: root }; },
   async confirm() { return approved; },
   async importFile() { throw new Error('unexpected file import'); },
