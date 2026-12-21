@@ -39,6 +39,7 @@ AUDIO_KINDS = {
 }
 MEDIA_KINDS = AUDIO_KINDS | {"photo"}
 FIELDS = {
+    "editor.patch": {"changes"},
     "text.update": {"expected_text", "text"},
     "subtitle.update_cues": {"expected_text", "text"},
     "text.create": {"text", "start_us", "duration_us", "size", "x", "y"},
@@ -451,6 +452,14 @@ def patch(data, actions):
         )
         tracks, segments, mats = objects(doc)
         ident = a["id"]
+        if op == "editor.patch":
+            from .editor_patch import apply_changes
+            require(ident == "timeline" and len(actions) == 1)
+            try:
+                apply_changes(doc, a["changes"], uid, touch)
+            except (KeyError, IndexError, ValueError, TypeError, StopIteration) as exc:
+                require(False, "INVALID_ARGUMENT", f"Invalid editor change ({type(exc).__name__})")
+            continue
         if op in ("text.create", "subtitle.import_srt"):
             import pyJianYingDraft as jy
 

@@ -22,6 +22,7 @@ export interface Watermark {
 export const DEFAULT_WATERMARK: Watermark = { enabled: false, text: '', position: 'br', opacity: 0.7 };
 
 export interface TimelineState {
+  jianyingReference?:import('../jianying/reference.js').Reference;
   fps: number;
   width: number;
   height: number;

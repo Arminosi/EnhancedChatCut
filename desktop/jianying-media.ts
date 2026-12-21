@@ -68,7 +68,13 @@ export async function referenceMedia(
   };
   for (const timeline of [layout.main, ...Object.values(layout.children)]) {
     for (const row of timeline.segments) {
-      const item = row as Segment & { media_path?: string };
+      const item = row as Segment & { media_path?: string; processed_path?:string };
+      const derivative = item.processed_path;
+      delete item.processed_path;
+      if (typeof derivative === 'string' && inside(copy,resolve(derivative)) && supported.test(derivative)) {
+        item.derivative = 'processed-' + item.id;
+        candidates.set(item.derivative,resolve(derivative));
+      }
       const raw = item.media_path;
       delete item.media_path;
       if (typeof raw !== 'string' || !raw || item.child || !mediaKind(item.kind)) continue;

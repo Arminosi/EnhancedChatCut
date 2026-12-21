@@ -1,5 +1,6 @@
 import { useContext, type ReactNode } from 'react';
-import { AbsoluteFill, Internals } from 'remotion';
+import { TitleRuns } from '../jianying/Effects';
+import { AbsoluteFill, Internals, useCurrentFrame, useVideoConfig } from 'remotion';
 import { getCompiledTemplate } from '../template-host';
 import type { AspectFit, TimelineItem, Watermark } from './types';
 import { VisualClipSurface } from './TimelineMediaLayer';
@@ -48,6 +49,7 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
   // Text clips carry no intrinsic raster size; defaulting the layout box to the
   // canvas keeps scale at 1. A 1920x1080 default cover-scales 1.78x on a 9:16
   // canvas and clips long lines at both edges.
+  const frame = useCurrentFrame(), {fps} = useVideoConfig();
   const dw = item.width ?? canvasW;
   const dh = item.height ?? canvasH;
   const scale = fit === 'cover' ? Math.max(canvasW / dw, canvasH / dh) : Math.min(canvasW / dw, canvasH / dh);
@@ -57,7 +59,7 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
 
   // Typography properties:
   const rawFamily = String(props.fontFamily ?? '').trim();
-  const fontFamily = rawFamily ? fontFamilyCss(rawFamily, 'system-ui, -apple-system, sans-serif')
+  const fontFamily = item.jianying && rawFamily === 'Microsoft YaHei' ? '"Microsoft YaHei","微软雅黑","PingFang SC",sans-serif' : rawFamily ? fontFamilyCss(rawFamily, 'system-ui, -apple-system, sans-serif')
     : 'Geist, system-ui, -apple-system, sans-serif';
   const fontStyle = (props.fontStyle ? String(props.fontStyle) : 'normal') as 'normal' | 'italic';
   const fontWeight = Number(props.fontWeight ?? 700);
@@ -77,7 +79,7 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
   const textNode = (
     <div style={{
       color,
-      ...(item.jianying && Array.isArray(props.gradient) && props.gradient.length > 1 ? {
+      ...(item.jianying && !item.jianying.segment.runs?.length && Array.isArray(props.gradient) && props.gradient.length > 1 ? {
         backgroundImage:'linear-gradient(' + props.gradient.join(',') + ')',
         backgroundClip:'text',WebkitTextFillColor:'transparent',
       } : {}),
@@ -90,9 +92,10 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
       textAlign: align,
       textShadow,
       whiteSpace: 'pre-wrap',
-      width: bgEnabled ? undefined : '100%',
+      width:item.jianying?.segment.fixedWidth?Math.max(fontSize*1.1,item.jianying.segment.fixedWidth):bgEnabled ? undefined : '100%',
+      ...(item.jianying?.segment.fixedWidth ? {wordBreak:'break-all',lineHeight:1.06}:{}),
     }}>
-      {String(props.text ?? '文字')}
+      {item.jianying?.segment.runs?.length ? <TitleRuns item={item} frame={frame} fps={fps}/> : String(props.text ?? '文字')}
     </div>
   );
 

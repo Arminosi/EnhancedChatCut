@@ -1,5 +1,35 @@
 // No paths, arbitrary MCP methods or executable names in the renderer API.
+export interface MaskRect {
+  width?:number; height?:number; centerX?:number; centerY?:number; rotation?:number; roundCorner?:number; feather?:number;
+}
+export interface TextRun {
+  range?:number[]; size?:number; bold?:boolean; italic?:boolean; font?:string; color?:number[];
+  gradient?:{angle?:number; color:number[][]; percent?:number[]};
+  shadows?:{angle?:number;alpha?:number;distance?:number;diffuse?:number;color?:number[]}[];
+}
+type XY = {x:number;y:number};
+export interface Grade {
+  temperature?:number; tone?:number; saturation?:number; natural_saturation?:number;
+  curves?:Record<string,{anchor:XY;left_control?:XY;right_control?:XY}[]>;
+  wheels?:Record<string,Record<string,number>>;
+  hsl?:{hsl_color_type:number;hue?:number;lightness?:number;saturation?:number}[];
+}
 export interface Segment {
+  brush?:{flag:number;feather:number;expansion:number;frames?:[number,string][]};
+  processed?:'enhanced'|'reverse';
+  derivative?:string;
+  motionBlur?:number;
+  tracking?:{width:number;height:number;center_x:number;center_y:number};
+  grade?:Grade;
+  corners?:Record<string,number>;
+  shadow?:{angle:number; distance:number; color:string;alpha:number;ambiguity:number};
+  stroke?:{color:number[];effects_adjust_size:number;effects_adjust_alpha:number};
+  voice?:{text_id?:string;tone_type?:string;tone_speaker?:string;tone_effect_name?:string};
+  words?:{text:string[];start_time:number[];end_time:number[]};
+  runs?:TextRun[];
+  fixedWidth?:number;
+  letterSpacing?:number;
+  trackOrderMode?:boolean;
   id: string;
   track_id: string;
   asset_id: string;
@@ -8,15 +38,15 @@ export interface Segment {
   timeline_duration_us: number;
   source_range?: { start: number; duration: number } | null;
   volume: number;
-  keyframes?: { property_type: string; keyframe_list?: {time_offset?:number; values:number[]}[] }[];
+  keyframes?: { property_type: string; keyframe_list?: {time_offset?:number; values:number[];left_control?:XY;right_control?:XY;curveType?:string}[] }[];
   speed?: number;
   visible?: boolean;
   child?: string;
   render_index?: number;
   placement?: { scale?: {x?:number;y?:number}; transform?: {x?:number;y?:number}; rotation?:number; alpha?:number };
   style?: { size?:number; alpha?:number; color?:number[]; gradient?:number[][]; bold?:boolean };
-  effect?: { name:string; params:Record<string,number> };
-  mask?: { name:string; points?:{x:number;y:number}[]; width?:number; height?:number; centerX?:number; centerY?:number; rotation?:number };
+  effect?: { masks?:MaskRect[]; name:string; params:Record<string,number> };
+  mask?: MaskRect & { name:string; points?:{x:number;y:number}[]; width?:number; height?:number; centerX?:number; centerY?:number; rotation?:number };
   audio_fade?: {fade_in_duration?:number;fade_out_duration?:number};
   animations?: {name:string; type:string; start?:number; duration:number}[];
   text?: string;
@@ -65,19 +95,25 @@ export interface Link {
   hidden?: boolean;
   asset?: string;
 }
+export interface ClipState {
+  item:string; timeline:string; sequence:string; id:string; type:string; fps:number;
+  material?:string; asset?:string; exactStart?:number; exactEnd?:number; fields:Record<string,unknown>;
+}
+export interface Edit { id:string; sequence:string; fields:Record<string,unknown>; remove?:boolean; clone?:string }
 export interface Binding {
+  clips?:ClipState[];
   name: string;
   timeline: string;
   links: Link[];
   snapshot: Snapshot;
   last?: string;
 }
-export type Change = { id: string; value: string | number };
+export type Change = { edit?:Edit; after?:ClipState; id: string; value: string | number };
 export interface JianyingApi {
   select(): Promise<Source | null>;
   addFolder(token: string): Promise<Source>;
   resolve(token: string, choices: [string, string][]): Promise<LinkedFile[]>;
-  attach(token: string, project: string, timeline: string, links: Link[]): Promise<void>;
+  attach(token: string, project: string, timeline: string, links: Link[], clips?: ClipState[]): Promise<void>;
   binding(project: string): Promise<Binding | null>;
   commit(project: string, revision: string, edits: Change[]): Promise<Binding | null>;
   rollback(project: string, revision: string): Promise<Binding | null>;

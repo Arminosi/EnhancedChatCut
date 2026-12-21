@@ -1,3 +1,4 @@
+import { reviewAll } from './sync';
 import { buildLayout } from './layout';
 import { type Layout, mediaKind, operation, type Binding, type Change, type Link, type Snapshot } from '../../shared/jianying';
 import { applyWordOverrides, resolveCaptionProjection } from '../captions/resolve';
@@ -84,6 +85,7 @@ export interface Review extends Change {
   label: string;
 }
 export function review(doc: ProjectDoc, binding: Binding) {
+  if(binding.clips)return reviewAll(doc,binding);
   const tl = activeTimeline(doc);
   const changes: Review[] = [];
   const skipped: string[] = [];

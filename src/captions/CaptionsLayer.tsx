@@ -2,6 +2,7 @@ import { useMemo } from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
 import type { CaptionLayout, CaptionMotionPreset, CaptionPage, CaptionsData, CaptionTemplate } from './types';
 import type { CaptionStyle } from './styles';
+import { typography } from '../jianying/Effects';
 import { layoutForCue, currentWordIndex, activeTranslation, joinCaptionWords } from './types';
 import type { TimelineItem } from '../editor/types';
 import { laneGroupsFromPages, type LanePage } from './lanes';
@@ -36,6 +37,8 @@ function SingleStreamCaptions({ captions, items, ms, width, height, fps }: { cap
   const page = activeCaptionPages(pages, ms)[0]?.page;
   if (!page || (captions.cueOffsets && ms >= page.end)) return null;
   const layout = layoutForCue(captions,page.words[0]?.id);
+  const cue = page.words[0], segment = captions.jianyingCues?.[cue?.id??''];
+  const run = segment?.runs?.[0], words = segment?.words;
   const curIdx = currentWordIndex(page, ms);
   const translated = captions.bilingual && captions.translation ? activeTranslation(captions.translation, ms) : null;
 
@@ -43,7 +46,13 @@ function SingleStreamCaptions({ captions, items, ms, width, height, fps }: { cap
     <AbsoluteFill style={CAPTION_OVERLAY_STYLE}>
       <div style={containerStyle(preset, captions.template, width, height, layout)}>
         <div style={captionPageMotionStyle(captions.motionPreset, page, ms)}>
-          {preset.wholeLine ? (
+          {run && cue ? <span style={{...captionTextStyle(preset,height,false),
+            ...typography(run,(run.size??5)*height/100),fontFamily:'"Microsoft YaHei","微软雅黑","PingFang SC",sans-serif',
+            fontWeight:run.font?.includes('粗体')?700:400,fontStyle:run.italic?'italic':'normal'}}>
+            {captions.highlightWords && words?.text?.join('')===cue.text ?
+              words.text.map((w,i)=><span key={i} style={{color:ms-cue.start>=words.start_time[i] &&
+                ms-cue.start<words.end_time[i]?'#ffd34e':undefined}}>{w}</span>):cue.text}
+          </span> : preset.wholeLine ? (
             <WholeLineCaption
               page={page}
               preset={preset}

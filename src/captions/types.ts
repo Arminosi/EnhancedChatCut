@@ -42,6 +42,8 @@ export interface TranslatedCue {
 }
 
 export interface CaptionsData {
+  jianyingCues?:Record<string,import('../../shared/jianying').Segment>;
+  highlightWords?:boolean;
   enabled: boolean;
   template: CaptionTemplate;
   pacing: CaptionPacing;

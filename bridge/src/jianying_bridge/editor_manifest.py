@@ -4,6 +4,9 @@ This projection never opens referenced media. Paths are hints for the desktop
 file picker and must not be forwarded to the renderer or remote agents.
 """
 import json
+from pathlib import Path
+
+from .editor_assets import derivatives
 
 from . import plain
 from . import transaction as tx
@@ -59,16 +62,50 @@ def _segment(s, material, refs):
             gradient=(colors.get("gradient") or {}).get("color"),
             bold=style.get("bold", False),
         )
+        def run(st):
+            fill = (st.get("fill") or {}).get("content", {})
+            font = Path((st.get("font") or {}).get("path", "")).stem
+            return dict(**_pick(st, "range", "size", "bold", "italic"), font=font,
+                        color=(fill.get("solid") or {}).get("color"), gradient=fill.get("gradient"),
+                        shadows=[dict(**_pick(sh, "angle", "alpha", "distance", "diffuse"),
+                                      color=sh.get("content", {}).get("solid", {}).get("color"))
+                                 for sh in st.get("shadows", [])])
+        item["fixedWidth"] = material.get("fixed_width")
+        item["letterSpacing"] = material.get("letter_spacing", 0)
+        item["runs"] = [run(st) for st in content.get("styles", [])]
+        if material.get("words"):
+            item["words"] = _pick(material["words"], "start_time", "end_time", "text")
+    if kind == "text_to_audio":
+        item["voice"] = _pick(material, "text_id", "tone_type", "tone_speaker", "tone_effect_name")
     if kind == "video_effect":
         item["effect"] = dict(
             name=material.get("name"),
+            masks=[_pick(mask.get("config", {}), "width", "height", "centerX", "centerY", "rotation", "feather", "roundCorner")
+                   for mask in material.get("effect_mask", [])],
             params={p["name"]: p.get("value", 0) for p in material.get("adjust_params", []) if p.get("name")},
         )
     for r in refs:
+        typ = r.get("type")
+        if typ == "video_tracking":
+            item["tracking"] = _pick(r.get("config", {}), "width", "height", "center_x", "center_y")
+        if typ == "round_radius":
+            item["corners"] = r.get("radius")
+        if typ == "video_shadow" and r.get("enable_video_shadow"):
+            item["shadow"] = _pick(r, "angle", "alpha", "distance", "ambiguity", "color")
+        if typ == "video_stroke":
+            item["stroke"] = dict(color=r.get("color"), **{p["name"]: p["value"] for p in r["adjust_params"]})
+        if typ in ("temperature", "tone", "saturation", "natural_saturation") and r.get("value"):
+            item.setdefault("grade", {})[typ] = r["value"]
+        if typ == "color_curves":
+            item.setdefault("grade", {})["curves"] = _pick(r, "red", "green", "blue", "luma")
+        if typ == "primary_color_wheels":
+            item.setdefault("grade", {})["wheels"] = _pick(r, "lift", "gamma", "gain", "offset")
+        if typ == "hsl" and any(r.get(k) for k in ("hue", "saturation", "lightness")):
+            item.setdefault("grade", {}).setdefault("hsl", []).append(_pick(r, "hsl_color_type", "hue", "saturation", "lightness"))
         if r.get("type") == "audio_fade":
             item["audio_fade"] = _pick(r, "fade_in_duration", "fade_out_duration")
         if r.get("type") == "mask":
-            item["mask"] = dict(name=r.get("name"), **_pick(r.get("config") or {}, "width", "height", "centerX", "centerY", "rotation"))
+            item["mask"] = dict(name=r.get("name"), **_pick(r.get("config") or {}, "width", "height", "centerX", "centerY", "rotation", "roundCorner", "feather"))
             path = r.get("contour_path") or {}
             if path.get("closure"):
                 item["mask"]["points"] = [
@@ -80,7 +117,8 @@ def _segment(s, material, refs):
     return item
 
 
-def project_view(doc):
+def project_view(doc, root=None):
+    budget = [250_000_000, 16_000_000]
     # Subdrafts can reference siblings in the outer material table.
     library = _index(doc)
     timelines = {}
@@ -99,7 +137,10 @@ def project_view(doc):
             for segment in track.get("segments", []):
                 refs = [local.get(k) or library.get(k) or {} for k in segment.get("extra_material_refs", [])]
                 row = _segment(segment, local[segment["material_id"]], refs)
+                if d.get("render_index_track_mode_on"):
+                    row["trackOrderMode"] = True
                 row["track_id"] = track["id"]
+                derivatives(root, row, local[segment["material_id"]], segment, budget)
                 if row.get("child"):
                     child = next(r for r in refs if r.get("id") == row["child"])
                     visit(child["draft"], row["child"], depth + 1)
@@ -120,4 +161,4 @@ def editor_manifest(c):
     require(c["format"] in ("plain", "native"), "UNSUPPORTED_VERSION")
     tx.writable(c)
     revision, raw, _ = tx.revision(c)
-    return dict(revision=revision, **project_view(plain.parse(raw)))
+    return dict(revision=revision, **project_view(plain.parse(raw), c["project"]))

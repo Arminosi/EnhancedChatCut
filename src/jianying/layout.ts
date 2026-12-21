@@ -31,7 +31,17 @@ function appearance(s: Segment, frame: (us:number) => number): Pick<TimelineItem
     const channel = channels[k.property_type];
     if (!channel || !k.keyframe_list?.length) continue;
     const [prop,factor] = channel;
-    keyframes[prop] = k.keyframe_list.map(v => ({frame:frame(v.time_offset ?? 0),value:v.values[0]! * factor}));
+    keyframes[prop] = k.keyframe_list.map((v,i,list) => {
+      const next = list[i+1];
+      const a = v.right_control, b = next?.left_control;
+      const dt = (next?.time_offset ?? 0) - (v.time_offset ?? 0);
+      const dv = (next?.values[0] ?? 0) - v.values[0]!;
+      const clamp = (x:number) => Math.min(1,Math.max(0,x));
+      const easing: [number,number,number,number] | undefined =
+        dt > 0 && dv && (v.curveType || next?.curveType) && (a || b)
+          ? [clamp((a?.x ?? 0)/dt),(a?.y ?? 0)/dv,clamp(1+(b?.x ?? 0)/dt),1+(b?.y ?? 0)/dv] : undefined;
+      return {frame:frame(v.time_offset ?? 0),value:v.values[0]! * factor,...(easing ? {easing} : {})};
+    });
   }
   return { transform, ...(Object.keys(keyframes).length ? {keyframes} : {}) };
 }
@@ -60,9 +70,10 @@ export function buildLayout(layout: Layout, assets: Map<string, MediaAsset>) {
       if (kind === 'caption') {
         const first = rows[0]!;
         const pos = first.placement?.transform;
+        const jianyingCues: Record<string,Segment> = {};
         const cueOffsets: Record<string,{x:number;y:number}> = {};
         flags.captions = {
-          cueOffsets,
+          cueOffsets, jianyingCues,
           enabled:true, template:'plain', pacing:'word',
           styleOverride:{fontSize:(first.style?.size ?? 5)/100, color:color(first.style?.color)},
           layout:{anchor:'center',offsetXRatio:(pos?.x ?? 0)/2,offsetYRatio:-(pos?.y ?? 0)/2},
@@ -70,6 +81,7 @@ export function buildLayout(layout: Layout, assets: Map<string, MediaAsset>) {
           words: rows.map(s => {
             const start = s.timeline_start_us/1000, end = (s.timeline_start_us+s.timeline_duration_us)/1000;
             const item = uid('word');
+            jianyingCues[item] = s;
             const at = s.placement?.transform;
             cueOffsets[item] = {x:((at?.x ?? 0)-(pos?.x ?? 0))/2, y:((pos?.y ?? 0)-(at?.y ?? 0))/2};
             if (!order) links.push({segment:s.id,item,track,start,length:end-start,hidden:s.visible === false});
@@ -100,14 +112,18 @@ export function buildLayout(layout: Layout, assets: Map<string, MediaAsset>) {
         } else if (s.kind === 'text' || s.kind === 'subtitle') {
           items.push({...common,...appearance(s,frame),kind:'text',name:'剪映标题',props:{
             text:s.text ?? '',fontSize:Math.round((s.style?.size ?? 5)*canvas.height/100),
-            color:color(s.style?.color),fontWeight:s.style?.bold ? 700 : 400,
+            letterSpacing:(s.letterSpacing??0)*(s.style?.size??5)*canvas.height/100,
+            color:color(s.style?.color),fontWeight:s.style?.bold || s.runs?.[0]?.font?.includes('粗体') ? 700 : 400,
+            fontStyle:s.runs?.[0]?.italic ? 'italic':'normal',
+            fontFamily:s.runs?.[0]?.font?.includes('微软雅黑') ? 'Microsoft YaHei' : s.runs?.[0]?.font,
             gradient:s.style?.gradient?.map(color),
           }});
         } else if (s.effect) {
           items.push({...common,kind:'solid',name:s.effect.name,props:{color:'transparent'}});
           link.effect = true;
         } else {
-          const asset = assets.get(s.asset_id), type = mediaKind(s.kind);
+          const processed = s.derivative ? assets.get(s.derivative) : undefined;
+          const asset = processed ?? assets.get(s.asset_id), type = mediaKind(s.kind);
           if (!type || !asset || type !== asset.kind) { skipped++; continue; }
           items.push({...common,...playback,kind:type,name:asset.name,src:asset.src,
             sourceAssetId:asset.id,sourceFilename:asset.sourceFilename,sourceContentHash:asset.sourceContentHash,

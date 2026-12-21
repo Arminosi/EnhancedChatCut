@@ -36,7 +36,7 @@ function RuntimeAudio({ browserRenderer, ...props }: BrowserAudioProps & { brows
     : <ServerAudio {...props} preservePitch />;
 }
 
-function RuntimeVideo({ browserRenderer, style, ...props }: RuntimeVideoProps) {
+export function RuntimeVideo({ browserRenderer, style, ...props }: RuntimeVideoProps) {
   // The Player and browser export always use @remotion/media; only a server
   // render the server marked 'offthread' (Windows, #162) decodes with FFmpeg.
   const decoder = useRuntimeVideoDecoder(browserRenderer);

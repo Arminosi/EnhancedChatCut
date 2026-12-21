@@ -1,3 +1,7 @@
+import { visualState,invalidRanges } from '../jianying/reference';
+import { RuntimeVideo } from './TimelineMediaLayer';
+import { LocalBlur } from '../jianying/Effects';
+import {clipFadeFactor} from './clipFade';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { AbsoluteFill, Sequence, getRemotionEnvironment, useCurrentFrame } from 'remotion';
 import { CaptionsLayer } from '../captions/CaptionsLayer';
@@ -76,7 +80,9 @@ function NestedSequenceLayer({ item, project, parentWidth, parentHeight, fit, fr
             browserRenderer={browserRenderer}
             sequenceLimits={sequenceLimits}
             forceMuted={muted}
-            parentGain={gain * volumeAtFrame(item, localFrame)}
+            parentGain={gain * volumeAtFrame(item, localFrame) * clipFadeFactor(localFrame,item.durationInFrames,
+              Math.round((item.jianying?.segment.audio_fade?.fade_in_duration ?? 0)*child.fps/1e6),
+              Math.round((item.jianying?.segment.audio_fade?.fade_out_duration ?? 0)*child.fps/1e6))}
           />
         </Sequence>
       </div>
@@ -124,7 +130,17 @@ function SelectedPreviewStatusReporter({ status, listener }: {
   return null;
 }
 
+function OriginalPicture({src,browserRenderer,dirty}:{src:string;browserRenderer:boolean;dirty:{from:number;to:number}[]}){
+  const frame=useCurrentFrame();
+  return <AbsoluteFill style={{opacity:dirty.some(r=>frame>=r.from && frame<r.to)?0:1,pointerEvents:'none'}}>
+    <RuntimeVideo src={src} browserRenderer={browserRenderer} muted style={{width:'100%',height:'100%',objectFit:'contain'}}/>
+  </AbsoluteFill>;
+}
+
 function TimelineContent({ state, project, transparent, browserRenderer = false, selectedItemId, onSelectedPreviewStatus, sequenceLimits, forceMuted = false, parentGain = 1 }: TimelineCompositionProps) {
+  const ref=state.jianyingReference;
+  const original=ref?.enabled && !transparent ? project?.assets.find(a=>a.id===ref.asset):undefined;
+  const dirty=useMemo(()=>original && ref && project?invalidRanges(ref.original,visualState(project,state)):[],[ref,project,state,original]);
   const [readyGlWindows, setReadyGlWindows] = useState<Set<string>>(() => new Set());
   const setGlWindowReady = useCallback((key: string, ready: boolean) => {
     setReadyGlWindows((current) => updateReadyGlWindows(current, key, ready));
@@ -157,7 +173,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
     : visualTracks.indexOf(b.track) - visualTracks.indexOf(a.track));
   // Jianying can vary stacking order per segment within a single track.
   // Only re-sort imported slots while the clips remain on their source lanes.
-  const originalLane = (i: TimelineItem) => !!i.jianying &&
+  const originalLane = (i: TimelineItem) => !!i.jianying && !i.jianying.segment.trackOrderMode &&
     state.tracks?.[i.track]?.jianyingTrackId === i.jianying.segment.track_id;
   const imported = ordered.filter(originalLane).sort((a,b) =>
     (a.jianying!.segment.render_index ?? 0) - (b.jianying!.segment.render_index ?? 0));
@@ -336,7 +352,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
           const below = ordered.slice(0,index).filter(i => !i.jianying?.segment.effect);
           return <Sequence key={item.id} from={item.startFrame} durationInFrames={item.durationInFrames}>
             <AbsoluteFill style={{clipPath:'circle(' + (p.effects_adjust_size ?? 0.2)*state.height + 'px at ' + center + ')'}}>
-              <AbsoluteFill style={{transformOrigin:center,transform:'scale(' + (1+(p.effects_adjust_intensity ?? 0.2)*4) + ')'}}>
+              <AbsoluteFill style={{filter:'hue-rotate(' + ((p.effects_adjust_color ?? 1)-1)*360 + 'deg)',transformOrigin:center,transform:'scale(' + (1+(p.effects_adjust_intensity ?? 0.2)*4) + ')'}}>
                 <Sequence from={-item.startFrame}>
                   <TimelineContent project={project} browserRenderer={browserRenderer} sequenceLimits={sequenceLimits}
                     forceMuted transparent state={{...state, items:below, tracks:Object.fromEntries(
@@ -350,7 +366,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
         if (effect?.name === '模糊') {
           const blur = (effect.params.effects_adjust_blur ?? 0.2)*state.height*0.05;
           return <Sequence key={item.id} from={item.startFrame} durationInFrames={item.durationInFrames}>
-            <AbsoluteFill style={{backdropFilter:'blur(' + blur + 'px)'}} />
+            <LocalBlur masks={effect.masks} blur={blur} width={state.width} height={state.height} />
           </Sequence>;
         }
         if (sharedVisualIds.has(item.id)) return null;
@@ -368,6 +384,12 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
             {(borderRadius) => item.kind === 'sequence'
               ? <VisualClipSurface item={item} fit={fit} canvasW={state.width} canvasH={state.height} borderRadius={borderRadius}>
                   <NestedSequenceLayer item={item} project={project} parentWidth={state.width} parentHeight={state.height} fit={fit} frameOffset={-eb} browserRenderer={browserRenderer} sequenceLimits={sequenceLimits} muted={isMuted(item.track)} gain={parentGain} />
+                  {!!item.jianying?.segment.motionBlur && <Sequence from={1} durationInFrames={item.durationInFrames}>
+                    <AbsoluteFill style={{opacity:Math.min(.5,Math.max(0,item.jianying.segment.motionBlur))}}>
+                      <NestedSequenceLayer item={item} project={project} parentWidth={state.width} parentHeight={state.height}
+                        fit={fit} frameOffset={-eb} browserRenderer={browserRenderer} sequenceLimits={sequenceLimits} muted gain={0}/>
+                    </AbsoluteFill>
+                  </Sequence>}
                 </VisualClipSurface>
               : item.kind === 'motion-graphic'
               ? <ItemLayer item={item} canvasW={state.width} canvasH={state.height} fit={fit} borderRadius={borderRadius} />
@@ -442,6 +464,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
       {captionEntries.map(({ id, captions }) => captions?.enabled && !isHidden(id)
         ? <CaptionsLayer key={id} captions={captions} items={state.items} />
         : null)}
+      {original && <OriginalPicture src={original.src} browserRenderer={browserRenderer} dirty={dirty}/>}
       {state.watermark?.enabled && state.watermark.text
         && <WatermarkLayer watermark={state.watermark} canvasH={state.height} />}
     </AbsoluteFill>

@@ -1,9 +1,12 @@
+import {snapshotClips} from './sync';
+import {Tools} from './Tools';
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
 import { mediaKind, type Binding, type Source } from '../../shared/jianying';
 import { kindOfDescriptor, probeMediaSource } from '../media/mediaProbe';
+import {visualState} from './reference';
 import { normalizeUploadedVideo } from '../media/upload';
-import { createProject } from '../persist/projectStore';
+import { createProject, migrateProjectDoc } from '../persist/projectStore';
 import type { MediaAsset, ProjectDoc } from '../editor/types';
 import { buildProject, review } from './adapter';
 
@@ -35,6 +38,7 @@ function mediaRows(source: Source) {
 
 export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
   const api = window.openChatCutDesktop?.jianying;
+  const [reference,setReference]=useState<string>();
   const [source, setSource] = useState<Source>();
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -48,7 +52,7 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
   async function select(extra = false) {
     setBusy(true);
     setError('');
-    if (!extra) setChoices(new Map());
+    if (!extra) {setChoices(new Map());setReference(undefined);}
     try {
       const picked = extra && source ? await api!.addFolder(source.token) : await api!.select();
       if (!picked) return;
@@ -66,10 +70,13 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
     setBusy(true);
     try {
       const { snapshot, token } = source;
-      const files = await api!.resolve(token, [...choices].filter(([, v]) => v));
+      const requests = [...choices].filter(([, v]) => v);
+      if(reference)requests.push(['reference',reference]);
+      const files = await api!.resolve(token, requests);
       const assets = new Map<string, MediaAsset>();
       const cache = new Map<string, MediaAsset>();
       for (const file of files) {
+        try {
         const known = cache.get(file.src);
         if (known) { assets.set(file.assetId,known); continue; }
         const kind = kindOfDescriptor(file.name)!;
@@ -83,11 +90,28 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
         assets.set(file.assetId, { ...metadata, kind, name: file.name, sourceFilename: file.name,
           id: crypto.randomUUID(), src, sourceContentHash: file.hash || undefined });
         cache.set(file.src,assets.get(file.assetId)!);
+        } catch (e) {
+          if (!file.assetId.startsWith('processed-')) throw e;
+          console.warn('无法解码剪映处理结果，保留源素材', file.name);
+        }
       }
-      const { doc, links, skipped } = buildProject(snapshot, assets, source.layout);
+      const { doc: initial, links, skipped } = buildProject(snapshot, assets, source.layout);
+      // Normalize keyframe boundaries before capturing either editing baseline.
+      const doc = migrateProjectDoc(initial);
+      if(!doc)throw Error('无法验证导入的时间线');
       if (skipped && !window.confirm('有 ' + skipped + ' 个未匹配或不支持的片段只在副本中保留。继续导入？')) return;
+      if(reference && source.layout){
+        const asset=assets.get('reference')!;
+        if(skipped)throw Error('请先补齐所有素材再复用成片');
+        const root=doc.timelines[0];
+        if(asset.kind!=='video'||asset.width!==root.width||asset.height!==root.height||
+           Math.abs((asset.durationInFrames??0)-Math.round(source.layout.main.duration_us*root.fps/1e6))>1)
+          throw Error('成片与工程画幅或时长不符，请重新选择');
+
+        root.jianyingReference={asset:asset.id,enabled:true,original:visualState(doc,root)};
+      }
       const project = await createProject(source.name + ' · 剪映', doc);
-      try { await api!.attach(token, project.id, doc.activeTimelineId, links); }
+      try { await api!.attach(token, project.id, doc.activeTimelineId, links, source.layout?snapshotClips(doc):undefined); }
       catch (e) { throw new Error('工程已创建但关联失败。' + message(e)); }
       await refresh?.();
       window.location.hash = '#/editor/' + project.id;
@@ -101,10 +125,17 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
       {source && <>
         <p>活动时间线 · {source.snapshot.segments.length} 个片段 · {source.snapshot.fps} fps</p>
         {source.layout && <p>包含 {Object.keys(source.layout.children).length} 条子时间线。剪映专属效果、蒙版与字体的预览可能有差异。</p>}
+        {source.layout && <p>可复用处理文件 {source.suggestions.filter(([id])=>id.startsWith('processed-')).length} 份，逐帧抠像 {mediaRows(source).filter(s=>s.brush?.frames?.length).length} 段。不可用的处理文件保留源素材。</p>}
         <div className="jy-row">
           <span>素材引用已匹配 {[...choices.values()].filter(Boolean).length} / {rows.size}</span>
           <button disabled={busy} onClick={() => select(true)}>补充素材文件夹</button>
         </div>
+        {source.layout && <label>关联同版剪映成片（可选）
+          <select aria-label="剪映成片" disabled={busy} value={reference??''} onChange={e=>setReference(e.target.value)}>
+            <option value="">不使用成片，仅渲染轨道</option>
+            {source.files.filter(f=>kindOfDescriptor(f)==='video').map(f=><option key={f}>{f}</option>)}
+          </select>
+          <p>通过「补充素材文件夹」选择成片目录，核对内容和帧率后选择成片。预览与导出复用未改动画面，修改区间切回轨道渲染，声音来自时间线。</p></label>}
         <details open={source.suggestions.length < rows.size}>
           <summary>核对或调整素材</summary>
           <button disabled={busy} onClick={() => setChoices(new Map())}>清空选择</button>
@@ -122,7 +153,7 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
   </>;
 }
 
-export function JianyingReview({ project, doc }: { project: string; doc: ProjectDoc }) {
+export function JianyingReview({ project, doc, apply }: { project: string; doc: ProjectDoc; apply?:(d:ProjectDoc)=>void }) {
   const api = window.openChatCutDesktop?.jianying;
   const [binding, setBinding] = useState<Binding | null>(null);
   const [open, setOpen] = useState(false);
@@ -139,10 +170,10 @@ export function JianyingReview({ project, doc }: { project: string; doc: Project
     return () => { alive = false; };
   }, [api, project]);
   const { changes, skipped } = useMemo(() => binding ? review(doc, binding) : { changes: [], skipped: [] }, [doc, binding]);
-  const chosen = picked ?? new Set(changes.slice(0, 32).map(c => c.id));
+  const chosen = picked ?? new Set(changes.slice(0, binding?.clips?512:32).map(c => c.id));
   if (!api || (!binding && !error)) return null;
   const selected = changes.filter(c => chosen.has(c.id));
-  const active = doc.activeTimelineId === binding?.timeline;
+  const active = !!binding?.clips || doc.activeTimelineId === binding?.timeline;
   async function run(action: 'commit' | 'rollback' | 'reveal') {
     if (!binding || !api) return;
     setBusy(true);
@@ -151,7 +182,7 @@ export function JianyingReview({ project, doc }: { project: string; doc: Project
     try {
       if (action === 'reveal') return await api.reveal(project);
       const next = action === 'rollback' ? await api.rollback(project, binding.snapshot.revision)
-        : await api.commit(project, binding.snapshot.revision, selected.map(({id,value}) => ({id,value})));
+        : await api.commit(project, binding.snapshot.revision, selected.map(({id,value,edit,after}) => ({id,value,edit,after})));
       if (next) {
         setBinding(next);
         setPicked(null);
@@ -161,15 +192,16 @@ export function JianyingReview({ project, doc }: { project: string; doc: Project
     finally { setBusy(false); }
   }
   return <>
-    <button className="jy-trigger" onClick={() => { setPicked(null); setResult(''); setOpen(true); }}>剪映副本{error ? ' · !' : !active ? ' · 未选中' : changes.length ? ' · ' + changes.length : ''}</button>
+    <button className="jy-trigger" onClick={() => { setPicked(null); setResult(''); setOpen(true); }}>剪映副本{doc.timelines.some(t=>t.jianyingReference?.enabled)?' · 成片复用':''}{error ? ' · !' : !active ? ' · 未选中' : changes.length ? ' · ' + changes.length : ''}</button>
     {open && <Modal footer={binding && <>
         <button disabled={busy} onClick={() => run('reveal')}>显示副本</button>
         {binding.last && <button disabled={busy || !active} onClick={() => run('rollback')}>回滚上次提交</button>}
-        <button className="jy-primary" disabled={busy || !active || !selected.length || selected.length > 32}
+        <button className="jy-primary" disabled={busy || !active || !selected.length || selected.length > (binding?.clips?512:32)}
           onClick={() => run('commit')}>{busy ? '处理中…' : '检查并提交 ' + selected.length + ' 项'}</button>
       </>}
       title={'剪映工作副本 · ' + (binding?.name || '关联失败')} busy={busy} close={() => setOpen(false)}>
-      <p>仅提交所选标题、导入字幕和音量。新增片段、效果、样式及时间调整只保存在本地。原草稿不变。</p>
+      {apply && <Tools doc={doc} apply={apply}/>}
+      <p>仅更新工作副本。可核对主时间线和子时间线的变更，移动或拆分时请同时选择相关片段。</p>
       {changes.map(c => <label key={c.id} className="jy-row">
         <input type="checkbox" checked={chosen.has(c.id)} disabled={busy}
           onChange={() => { const next = new Set(chosen); if (!next.delete(c.id)) next.add(c.id); setPicked(next); }} />
@@ -179,7 +211,7 @@ export function JianyingReview({ project, doc }: { project: string; doc: Project
       {skipped.length > 0 && <details><summary>仅本地保留或需要检查 · {skipped.length}</summary>
         {skipped.map((text, i) => <p key={i}>{text}</p>)}</details>}
       {!active && binding && <p>请切回导入时的时间线。</p>}
-      {selected.length > 32 && <p>单次最多 32 项，请减少选择。</p>}
+      {selected.length > (binding?.clips?512:32) && <p>已超出单次提交上限，请减少选择。</p>}
       {result && <p role="status">{result}</p>}
       {error && <p role="alert">{error}</p>}
     </Modal>}

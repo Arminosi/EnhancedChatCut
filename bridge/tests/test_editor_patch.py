@@ -1,0 +1,44 @@
+import json
+import unittest
+from copy import deepcopy
+
+from jianying_bridge.editor_patch import apply_changes
+from jianying_bridge.vision import BridgeError
+
+
+class EditorPatchTests(unittest.TestCase):
+    def setUp(self):
+        caption = dict(id="txt", type="subtitle", recognize_task_id="reco",
+                       words=dict(text=["hi"], start_time=[0], end_time=[1000]),
+                       content=json.dumps(dict(text="hi", styles=[dict(size=5, range=[0, 2])])))
+        child = dict(duration=1000000, materials=dict(texts=[caption]),
+                     tracks=[dict(id="track", type="text", segments=[
+                         dict(id="cue", target_timerange=dict(duration=1000000), material_id="txt")])])
+        self.child = child
+        self.caption = caption
+        self.doc = dict(materials=dict(drafts=[dict(id="inner", type="combination", draft=child)]))
+
+    def patch(self, *changes):
+        apply_changes(self.doc, list(changes), lambda: "new-id", lambda _: None)
+
+    def test_recognized_text_preserves_identity(self):
+        self.patch(dict(id="cue", sequence="inner", fields=dict(text="updated")))
+        self.assertEqual(self.caption["recognize_task_id"], "reco")
+        self.assertFalse(self.caption["words"])
+        self.assertEqual(json.loads(self.caption["content"])["styles"][0]["range"], [0, 7])
+
+    def test_split_does_not_share_material(self):
+        self.patch(dict(id="cue", sequence="inner", fields=dict(length=500000)),
+                   dict(id="part", clone="cue", sequence="inner",
+                        fields=dict(start=500000, length=500000, text="later")))
+        self.assertEqual(len(self.child["tracks"][0]["segments"]), 2)
+        self.assertEqual(json.loads(self.caption["content"])["text"], "hi")
+        self.assertEqual(len(self.child["materials"]["texts"]), 2)
+
+    def test_reject_raw_paths_and_overlap(self):
+        before = deepcopy(self.doc)
+        with self.assertRaises(BridgeError):
+            self.patch(dict(id="cue", sequence="inner", fields=dict(path="/etc/example")))
+        self.assertEqual(before, self.doc)
+        with self.assertRaises(BridgeError):
+            self.patch(dict(id="part", clone="cue", sequence="inner", fields={}))

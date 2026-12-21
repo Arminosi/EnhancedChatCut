@@ -15,7 +15,7 @@ interface Host {
   importFile(path: string, name: string): Promise<{ src: string; contentHash: string }>;
   reveal(path: string): Promise<void>;
 }
-interface RecordFile { token: string; binding: Binding; previous?: Segment[] }
+interface RecordFile { token: string; binding: Binding; previous?: Segment[]; previousClips?:Binding["clips"] }
 interface Pending { source: Source; paths: Map<string,string> }
 function id(value: string) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(value)) throw new Error('无效的工程标识');
@@ -66,7 +66,35 @@ export function createJianyingService(host: Host): JianyingApi {
         let transaction = binding.last;
         let detail = '回滚最近一次提交，保留编辑器中的修改。';
         let expected = record.previous;
-        if (!rollback) {
+        const advanced = !!binding.clips;
+        let nextClips = record.previousClips;
+        if (advanced && edits) {
+          if (!edits.length || edits.length>512 || new Set(edits.map(e=>e.id)).size!==edits.length)
+            throw Error('提交数量无效');
+          const clips = new Map(binding.clips!.map(c=>[c.item,c]));
+          for(const change of edits){
+            const patch=change.edit;
+            if(!patch)throw Error('缺少编辑字段');
+            const base=patch.clone?binding.clips!.find(c=>c.id===patch.clone && c.sequence===patch.sequence):clips.get(change.id);
+            if(!base || base.sequence!==patch.sequence || (!patch.clone && base.id!==patch.id))
+              throw Error('片段关联已失效');
+            if(patch.remove)clips.delete(change.id);
+            else {
+              const after=change.after;
+              if(!after || after.item!==change.id || after.id!==patch.id || after.sequence!==patch.sequence)
+                throw Error('无效的提交关联');
+              clips.set(change.id,after);
+            }
+          }
+          nextClips=[...clips.values()];
+          const plan=await client.call<{plan_id:string;expected_revision:string}>('transaction.plan',{
+            expected_revision:revision,actions:[{op:'editor.patch',id:'timeline',changes:edits.map(e=>e.edit)}]});
+          if(plan.expected_revision!==revision)throw Error('变更计划已失效');
+          transaction=plan.plan_id;
+          detail=edits.map(e=>[e.edit!.sequence,e.edit!.id,e.edit!.remove?'删除':e.edit!.clone?'新增':'修改',
+            JSON.stringify(e.edit!.fields)].join(' · ')).join('\n');
+          expected=snapshot.segments;
+        } else if (!rollback) {
           const changes = actionsFor(binding, edits);
           if (changes.some(a => !Object.hasOwn(actions, a.op))) throw new Error('当前版本不支持选中的操作');
           const plan = await client.call<{plan_id:string;expected_revision:string}>('transaction.plan',
@@ -91,19 +119,37 @@ export function createJianyingService(host: Host): JianyingApi {
         const check = await client.call<{revision:string}>('project.summary');
         if (check.revision !== revision) throw new Error('确认期间工作副本已被修改');
         // Never retry an uncertain commit. Bridge history is authoritative.
-        const receipt = await client.call<{revision:string; transaction_id:string; status:string}>(
+        const receipt = await client.call<{revision:string; transaction_id:string; status:string; verified?:string}>(
           rollback ? 'transaction.rollback' : 'transaction.apply',
           rollback ? { transaction_id: transaction } : { plan_id: transaction });
         const after = (await client.read()).snapshot;
         const rows = new Map(after.segments.map(s => [s.id, s]));
         if (receipt.transaction_id !== transaction || receipt.status !== (rollback ? 'reverted' : 'applied') ||
             receipt.revision !== after.revision || after.session_id !== snapshot.session_id ||
-            rows.size !== expected.length || expected.some(s => {
+            (advanced ? receipt.verified!=='file_sha256' : rows.size !== expected.length || expected.some(s => {
               const r = rows.get(s.id);
               return !r || r.text !== s.text || r.volume !== s.volume || r.asset_id !== s.asset_id ||
                 r.track_id !== s.track_id || r.timeline_start_us !== s.timeline_start_us ||
                 r.timeline_duration_us !== s.timeline_duration_us;
-            })) throw new Error('提交后回读不一致，请核对事务历史，勿重复提交');
+            }))) throw new Error('提交后回读不一致，请核对事务历史，勿重复提交');
+        if(advanced){
+          const layout=await client.manifest(after.revision);
+          if(!layout||!nextClips)throw Error('缺少提交回读');
+          for(const clip of nextClips){
+            const t=clip.sequence==='main'?layout.main:layout.children[clip.sequence];
+            const row=t?.segments.find(s=>s.id===clip.id);
+            if(!row || row.track_id!==clip.fields.track || (clip.fields.text!=null && row.text!==clip.fields.text) ||
+              (clip.fields.volume!=null && Math.abs(row.volume-Number(clip.fields.volume))>1e-6) ||
+              Math.abs(row.timeline_start_us-Number(clip.fields.start))>Math.ceil(5e5/clip.fps)+1 ||
+              Math.abs(row.timeline_duration_us-Number(clip.fields.length))>Math.ceil(1e6/clip.fps)+1)
+              throw Error('子时间线或主时间线回读不一致，勿重复提交');
+            clip.exactStart=row.timeline_start_us;
+            clip.exactEnd=row.timeline_start_us+row.timeline_duration_us;
+            clip.material=row.asset_id;
+          }
+          record.previousClips=rollback?undefined:binding.clips;
+          binding.clips=nextClips;
+        }
         record.previous = rollback ? undefined : snapshot.segments;
         binding.last = rollback ? undefined : transaction;
         binding.snapshot = after;
@@ -154,9 +200,21 @@ export function createJianyingService(host: Host): JianyingApi {
       const { source, paths } = staged(token);
       const timelines = source.layout ? [source.layout.main,...Object.values(source.layout.children)] : [source.snapshot];
       const assets = new Set(timelines.flatMap(t => t.segments.filter(s => !s.child && mediaKind(s.kind)).map(s => s.asset_id)));
+      assets.add('reference');
+      const selected = new Map(choices);
+      const resolved = choices.slice();
+      const suggested = new Map(source.suggestions);
+      for (const row of timelines.flatMap(t => t.segments)) {
+        if (!row.derivative || !selected.has(row.asset_id) || selected.get(row.asset_id) !== suggested.get(row.asset_id)) continue;
+        const name = suggested.get(row.derivative);
+        if (name) {
+          assets.add(row.derivative);
+          resolved.push([row.derivative,name]);
+        }
+      }
       const result = [];
       const cache = new Map<string, Awaited<ReturnType<Host['importFile']>>>();
-      for (const [assetId,name] of choices) {
+      for (const [assetId,name] of resolved) {
         const path = paths.get(name);
         if (!assets.delete(assetId) || !path || basename(name) !== name) throw new Error('请从已授权的素材列表选择');
         if (!(await lstat(path)).isFile() || (await realpath(path)).normalize() !== path.normalize())
@@ -167,11 +225,18 @@ export function createJianyingService(host: Host): JianyingApi {
       }
       return result;
     },
-    async attach(token, project, timeline, links) {
+    async attach(token, project, timeline, links, clips) {
       // Consume the import ticket before any I/O to prevent double binding.
-      const { source: { name, snapshot } } = staged(token);
+      const { source: { name, snapshot, layout } } = staged(token);
+      if(clips && layout)for(const c of clips){
+        const t=c.sequence==='main'?layout.main:layout.children[c.sequence];
+        const s=t?.segments.find(s=>s.id===c.id);
+        if(!s)throw Error('缺少关联片段');
+        c.exactStart=s.timeline_start_us;
+        c.exactEnd=c.exactStart+s.timeline_duration_us;
+      }
       pending.delete(token);
-      await writeFile(file(project), JSON.stringify({ token, binding: { name, snapshot, timeline, links } }),
+      await writeFile(file(project), JSON.stringify({ token, binding: { name, snapshot, timeline, links, clips } }),
         { flag: 'wx', mode: 0o600 });
     },
     async binding(project) {
