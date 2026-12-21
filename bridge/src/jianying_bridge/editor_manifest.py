@@ -96,11 +96,11 @@ def _segment(s, material, refs):
             item["stroke"] = dict(color=r.get("color"), **{p["name"]: p["value"] for p in r["adjust_params"]})
         if typ in ("temperature", "tone", "saturation", "natural_saturation") and r.get("value"):
             item.setdefault("grade", {})[typ] = r["value"]
-        if typ == "color_curves":
+        if typ == "color_curves" and s.get("enable_color_curves", True):
             item.setdefault("grade", {})["curves"] = _pick(r, "red", "green", "blue", "luma")
-        if typ == "primary_color_wheels":
+        if typ == "primary_color_wheels" and s.get("enable_color_wheels", True):
             item.setdefault("grade", {})["wheels"] = _pick(r, "lift", "gamma", "gain", "offset")
-        if typ == "hsl" and any(r.get(k) for k in ("hue", "saturation", "lightness")):
+        if typ == "hsl" and s.get("enable_hsl", True) and any(r.get(k) for k in ("hue", "saturation", "lightness")):
             item.setdefault("grade", {}).setdefault("hsl", []).append(_pick(r, "hsl_color_type", "hue", "saturation", "lightness"))
         if r.get("type") == "audio_fade":
             item["audio_fade"] = _pick(r, "fade_in_duration", "fade_out_duration")

@@ -22,7 +22,7 @@ function NumericSettings({name,value,onEdit}:{name:string;value:unknown;onEdit:(
   if(!value||typeof value!=='object'||!Object.keys(value).length)return null;
   const title='name' in value && typeof value.name==='string'?value.name:label;
   return <details style={{paddingLeft:10}}><summary>{title}</summary>
-    {Object.entries(value).filter(([k])=>!['range','hsl_color_type','min_scale','points'].includes(k)).map(([k,v])=>
+    {Object.entries(value).filter(([k])=>!['range','hsl_color_type','min_scale','points','gradient'].includes(k)).map(([k,v])=>
       <NumericSettings key={k} name={Array.isArray(value)?'第 '+(Number(k)+1)+' 项':k} value={v}
         onEdit={n=>{const copy=structuredClone(value);Reflect.set(copy,k,n);onEdit(copy);}}/>)}</details>;
 }

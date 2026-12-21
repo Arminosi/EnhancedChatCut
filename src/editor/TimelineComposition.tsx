@@ -323,7 +323,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
   const sharedVisualIds = new Set(sharedVisualGroups.flatMap((group) => group.map((item) => item.id)));
 
   return (
-    <AbsoluteFill style={{ background: transparent ? undefined : GRID }}>
+    <AbsoluteFill style={{ background: transparent ? undefined : state.items.some(i=>i.jianying) ? '#000' : GRID }}>
       {staticPreviewStatuses.map((status) => (
         <SelectedPreviewStatusReporter
           key={`${status.kind}:${status.targetId}`}

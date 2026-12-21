@@ -1,3 +1,4 @@
+import { TextFillControl } from './TextFillControl';
 import { useState, type CSSProperties } from 'react';
 import { FontFamilyPicker } from './FontFamilyPicker';
 import { textBackdropBorder, textBackdropColor, textBackdropRgba } from './textBackdrop';
@@ -205,11 +206,8 @@ export function TextControl({ item, mixed, onPropChange }: { item: TimelineItem;
         }} style={{ width: '100%', ...selStyle }} /> : <input type="range" min={16} max={300} step={2} value={Number(p.fontSize ?? 96)} onChange={(e) => onPropChange('fontSize', Number(e.target.value))} style={{ width: '100%' }} />}
       </label>
 
-      {/* 4. Font Color, Align, Weight, Style */}
+      <TextFillControl key={item.id} item={item} onPropChange={onPropChange}/>
       <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap' }}>
-        <label style={{ fontSize: 11, color: theme.textDim, display: 'flex', alignItems: 'center', gap: 6 }}>
-          {t('颜色')} {mixed?.('color') && <span>—</span>} <input type="color" value={String(p.color ?? '#ffffff')} onChange={(e) => onPropChange('color', e.target.value)} />
-        </label>
         <label style={{ fontSize: 11, color: theme.textDim, display: 'flex', alignItems: 'center', gap: 6 }}>
           {t('对齐')}
           <select value={mixed?.('align') ? '__mixed' : String(p.align ?? 'center')} onChange={(e) => onPropChange('align', e.target.value)} style={selStyle}>

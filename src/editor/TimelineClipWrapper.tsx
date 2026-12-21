@@ -1,3 +1,4 @@
+import { easeProgress } from './keyframes';
 import { Surface } from '../jianying/Effects';
 import { useId, type ReactNode } from 'react';
 import { AbsoluteFill, useCurrentFrame, useVideoConfig } from 'remotion';
@@ -25,7 +26,7 @@ export function ClipWrapper({ item, frameOffset = 0, hiddenByCaptions = false, c
   }
   const filterId = 'motion'+useId().replace(/[^a-z0-9]/gi,'');
   const seg=item.jianying?.segment;
-  let horizontal=0,vertical=0;
+  let horizontal=0;
   for (const anim of seg?.animations ?? []) {
     if (!(anim.duration > 0) || anim.name==='预览打字' && seg?.runs?.length) continue;
     const start=anim.start??(anim.type==='out'?Math.max(0,item.durationInFrames*1e6/fps-anim.duration):0);
@@ -33,24 +34,41 @@ export function ClipWrapper({ item, frameOffset = 0, hiddenByCaptions = false, c
     const visible = anim.type === 'out' ? 1-progress : progress;
     if (visible === 1) continue;
     const amount = 1-visible, name=anim.name;
-    if(name==='横向模糊') horizontal=amount*width*.055;
-    foreground = <AbsoluteFill style={{
-      clipPath: name==='展开' ? 'inset(0 '+amount*50+'%)' : name==='划水' ?
-        'polygon(0 0,'+(visible*130-30)+'% 0,'+visible*130+'% 100%,0 100%)' : undefined,
-      maskImage:name==='黑夜划过'?'linear-gradient(110deg,black '+(visible*135-35)+'%,transparent '+visible*135+'%)':undefined,
-      opacity:['展开','划水','黑夜划过'].includes(name)?1:name==='黑屏骤现'?Math.min(1,visible*5):visible,
-      filter: name==='黑屏骤现'?'brightness('+visible*visible+')': name.includes('模糊') && name!=='横向模糊' ?
-        'blur(' + amount**3*height*.023 + 'px) brightness(' + (name.includes('过曝') ? 1+amount*3 : 1) + ')' : undefined,
-      transform:name==='向下滑动'?'translateY('+(-amount*amount*100)+'%)':undefined,
-    }}>{foreground}</AbsoluteFill>;
-  }
-  if (seg?.motionBlur && item.kind!=='sequence') {
-    horizontal+=seg.motionBlur*width*.012;
-    vertical=seg.motionBlur*height*.006;
+    const ramp = (a:number,b:number) => {
+      const p=Math.max(0,Math.min(1,(visible-a)/(b-a)));
+      return p*p*(3-2*p);
+    };
+    // These presets combine a short fade with a longer movement or blur.
+    let opacity=1, filter, transform;
+    if (name==='向下滑动') {
+      const slide = easeProgress(visible, [.395, .588, .57, 1]);
+      transform='translateY('+((slide-1)*50)+'%)';
+      opacity=Math.min(1,visible*4.5);
+    } else if (name==='黑夜划过') {
+      opacity=ramp(.2,.785);
+      filter='brightness('+(1-.4*Math.sin(opacity*Math.PI))+')';
+    } else if (name==='模糊过曝') {
+      const flash=(1-ramp(0,.45))**2;
+      opacity=Math.min(1,visible*15);
+      filter='blur('+flash*height*.018+'px) brightness('+(1+flash*1.7)+')';
+    } else if (name==='横向模糊') {
+      horizontal=amount**2*width*.055;
+    } else if (name==='划水') {
+      horizontal=amount**4*width*.085;
+      filter='brightness('+(1+amount**4*1.25)+')';
+    } else if (name==='黑屏骤现') {
+      filter='brightness('+ramp(.39,.82)+')';
+    } else if (name==='展开') {
+      filter='blur('+amount**5*height*.035+'px) brightness('+(1+amount**5*1.5)+')';
+    } else {
+      opacity=visible;
+      if(name.includes('模糊')) filter='blur('+amount**3*height*.023+'px)';
+    }
+    foreground = <AbsoluteFill style={{opacity,filter,transform}}>{foreground}</AbsoluteFill>;
   }
   if(horizontal) foreground=<>
     <svg width="0" height="0"><defs><filter id={filterId}>
-      <feGaussianBlur stdDeviation={horizontal+' '+vertical}/>
+      <feGaussianBlur stdDeviation={horizontal+' 0'}/>
     </filter></defs></svg>
     <AbsoluteFill style={{filter:'url(#'+filterId+')'}}>{foreground}</AbsoluteFill>
   </>;

@@ -2,9 +2,16 @@
 export interface MaskRect {
   width?:number; height?:number; centerX?:number; centerY?:number; rotation?:number; roundCorner?:number; feather?:number;
 }
+export interface TextGradient {
+  angle?:number;
+  mode?:string;
+  color:number[][];
+  percent?:number[];
+  alpha?:number[];
+}
 export interface TextRun {
   range?:number[]; size?:number; bold?:boolean; italic?:boolean; font?:string; color?:number[];
-  gradient?:{angle?:number; color:number[][]; percent?:number[]};
+  gradient?:TextGradient|null;
   shadows?:{angle?:number;alpha?:number;distance?:number;diffuse?:number;color?:number[]}[];
 }
 type XY = {x:number;y:number};

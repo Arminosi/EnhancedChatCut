@@ -42,3 +42,19 @@ class EditorPatchTests(unittest.TestCase):
         self.assertEqual(before, self.doc)
         with self.assertRaises(BridgeError):
             self.patch(dict(id="part", clone="cue", sequence="inner", fields={}))
+
+    def test_gradient_and_solid_round_trip(self):
+        def fill(run):
+            self.patch(dict(id="cue", sequence="inner", fields=dict(runs=[run])))
+            return json.loads(self.caption["content"])["styles"][0]["fill"]["content"]
+        gradient = dict(mode="all", angle=90, alpha=[1, .4], percent=[.2, 1],
+                        color=[[1, 1, 1], [.5, 0, 0]])
+        self.assertEqual(fill(dict(gradient=gradient))["gradient"], gradient)
+        gradient.update(mode="single", angle=-45)
+        self.assertEqual(fill(dict(gradient=gradient))["gradient"], gradient)
+        for invalid in (dict(mode="unknown"), dict(percent=[.9, .2]), dict(alpha=[-1, 2]),
+                        dict(color=[[1, 0], [0, 0, 0]]), dict(alpha=[1]), dict(path="file")):
+            with self.assertRaises(BridgeError):
+                fill(dict(gradient={**gradient, **invalid}))
+        self.assertEqual(fill(dict(gradient=None, color=[0, .5, 1])),
+                         dict(render_type="solid", solid=dict(color=[0, .5, 1])))

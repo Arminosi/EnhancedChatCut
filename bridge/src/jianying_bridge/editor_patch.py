@@ -33,6 +33,37 @@ def numeric(target, fields):
     return target
 
 
+def rgb(value):
+    require(isinstance(value, list) and len(value) == 3)
+    return [num(v, 0, 1) for v in value]
+
+
+def update_fill(style, run):
+    content = style.get("fill", {}).get("content", {})
+    grad = run.get("gradient")
+    if grad is not None:
+        if grad == content.get("gradient"):
+            return
+        require(isinstance(grad, dict) and grad.keys() <= {"mode", "angle", "percent", "alpha", "color"})
+        colors = grad.get("color")
+        require(isinstance(colors, list) and len(colors) >= 2)
+        require(grad.get("mode") in ("all", "single"))
+        value = dict(mode=grad["mode"], angle=num(grad.get("angle"), -360, 360),
+                     color=[rgb(c) for c in colors])
+        for key in ("alpha", "percent"):
+            values = grad.get(key)
+            require(isinstance(values, list) and len(values) == len(colors))
+            value[key] = [num(v, 0, 1) for v in values]
+        require(value["percent"] == sorted(value["percent"]))
+        style.setdefault("fill", {})["content"] = dict(render_type="gradient", gradient=value)
+    elif run.get("color") is not None:
+        color = rgb(run["color"])
+        if content.get("render_type") == "solid" and "solid" in content:
+            content["solid"]["color"] = color
+        else:
+            style.setdefault("fill", {})["content"] = dict(render_type="solid", solid=dict(color=color))
+
+
 def text_changes(m, fields):
     content = json.loads(m["content"])
     styles = content["styles"]
@@ -43,11 +74,7 @@ def text_changes(m, fields):
         for style, run in zip(styles, runs, strict=True):
             if "size" in run:
                 style["size"] = num(run["size"], .01, 2000)
-            fill = style.get("fill", {}).get("content", {})
-            if run.get("color"):
-                numeric(fill["solid"]["color"], run["color"])
-            if run.get("gradient"):
-                numeric(fill["gradient"], run["gradient"])
+            update_fill(style, run)
             for sh, values in zip(style.get("shadows", []), run.get("shadows", []), strict=True):
                 numeric(sh, {k: v for k, v in values.items() if k in ("distance", "angle", "diffuse", "alpha")})
                 if values.get("color"):
@@ -58,11 +85,10 @@ def text_changes(m, fields):
         scale = size / (styles[0].get("size") or size)
         for run in styles:
             run.update(size=(run.get("size") or size)*scale, italic=bool(style["italic"]), bold=bool(style["bold"]))
-        if style.get("color"):
+        if style.get("color") and not (fields.get("runs") and fields["runs"][0].get("gradient")):
             c = style["color"]
             require(re.fullmatch("#[0-9A-Fa-f]{6}", c))
-            styles[0]["fill"] = {"content": {"render_type": "solid", "solid": {
-                "color": [int(c[i:i+2], 16)/255 for i in (1, 3, 5)]}}}
+            update_fill(styles[0], dict(color=[int(c[i:i+2], 16)/255 for i in (1, 3, 5)]))
         m["font_size"] = size
     if "words" in fields:
         w = fields["words"]

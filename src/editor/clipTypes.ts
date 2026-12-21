@@ -134,7 +134,7 @@ export interface ClipEffect {
 }
 
 export interface TimelineItem extends TranscriptCarrier {
-  jianying?: { segment: import('../../shared/jianying.js').Segment; disabled: boolean };
+  jianying?: { segment: import('../../shared/jianying.js').Segment; videoOffsetSeconds?: number; disabled: boolean };
   id: string;
   track: TrackId;
   startFrame: number;

@@ -31,6 +31,20 @@ function Modal({ title, busy, close, children, footer }: {
 const label = (n: unknown) => typeof n === 'number' ? Math.round(n * 1000) / 10 + '%' : String(n);
 const message = (e: unknown) => e instanceof Error ? e.message : String(e);
 
+// Some normalized containers retain an audio lead-in. Use the video track's
+// presentation origin for decoding only, keeping the draft source range intact.
+async function videoOrigin(src: string) {
+  const { Input, UrlSource, ALL_FORMATS } = await import('mediabunny');
+  const input = new Input({ formats: ALL_FORMATS, source: new UrlSource(new URL(src, window.location.href)) });
+  try {
+    const track = await input.getPrimaryVideoTrack();
+    const start = await track?.getFirstTimestamp();
+    return start && Number.isFinite(start) && start > 0 ? start : 0;
+  } finally {
+    input.dispose();
+  }
+}
+
 function mediaRows(source: Source) {
   const timelines = source.layout ? [source.layout.main,...Object.values(source.layout.children)] : [source.snapshot];
   return timelines.flatMap(t => t.segments).filter(s => !s.child && mediaKind(s.kind));
@@ -74,6 +88,7 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
       if(reference)requests.push(['reference',reference]);
       const files = await api!.resolve(token, requests);
       const assets = new Map<string, MediaAsset>();
+      const origins = new Map<string, number>();
       const cache = new Map<string, MediaAsset>();
       for (const file of files) {
         try {
@@ -82,6 +97,15 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
         const kind = kindOfDescriptor(file.name)!;
         const video = kind === 'video' ? await normalizeUploadedVideo(file.src) : undefined;
         const src = video?.src ?? file.src;
+        if (video && src !== file.src) {
+          const origin = await videoOrigin(src).catch(() => 0);
+          if (origin) {
+            // A delayed source track can add leading duplicate frames during CFR
+            // conversion. A zero-based output has already been rebased.
+            const sourceOrigin = await videoOrigin(file.src).catch(() => 0);
+            origins.set(src, origin + sourceOrigin);
+          }
+        }
         const metadata = await probeMediaSource(src, kind, snapshot.fps);
         if (video) {
           if (!metadata.width || !metadata.height) throw new Error(file.name + ' 无法解码，请重新选择素材');
@@ -96,6 +120,19 @@ export function JianyingImport({ refresh }: { refresh?: () => Promise<void> }) {
         }
       }
       const { doc: initial, links, skipped } = buildProject(snapshot, assets, source.layout);
+      for (const timeline of initial.timelines) for (const item of timeline.items) {
+        if (!item.jianying || !item.src || item.kind !== 'video') continue;
+        const segment = item.jianying.segment;
+        // A reverse proxy starts at the last included frame, not the exclusive endpoint.
+        const reverse = segment.processed === 'reverse' && segment.derivative && assets.get(segment.derivative)?.src === item.src;
+        // Keep fractional in-points on retimed clips. The editor's trim handle
+        // still moves in whole frames, and the residual is never written back.
+        const exact = (segment.source_range?.start ?? 0) * timeline.fps / 1e6;
+        const residual = exact - Math.round(exact);
+        const offset = (origins.get(item.src) ?? 0) +
+          ((Math.abs(residual) > .0001 ? residual : 0) - (reverse ? 1 : 0)) / timeline.fps;
+        if (offset) item.jianying.videoOffsetSeconds = offset;
+      }
       // Normalize keyframe boundaries before capturing either editing baseline.
       const doc = migrateProjectDoc(initial);
       if(!doc)throw Error('无法验证导入的时间线');

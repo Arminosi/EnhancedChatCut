@@ -68,7 +68,7 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
   const letterSpacing = props.letterSpacing !== undefined
     ? (typeof props.letterSpacing === 'number' ? `${props.letterSpacing}px` : String(props.letterSpacing))
     : 'normal';
-  const lineHeight = props.lineHeight !== undefined ? Number(props.lineHeight) : 1.2;
+  const lineHeight = props.lineHeight !== undefined ? Number(props.lineHeight) : item.jianying?1.06:1.2;
   const textShadow = props.textShadow !== undefined
     ? String(props.textShadow)
     : '0 3px 16px rgba(0,0,0,0.55)';
@@ -88,6 +88,7 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
       fontStyle,
       fontFamily,
       letterSpacing,
+      ...(item.jianying ? { paddingLeft:letterSpacing==='normal'?0:letterSpacing,transform:item.jianying.segment.fixedWidth?'translateY(-0.1em)':'translateY(-0.13em)' }:{}),
       lineHeight,
       textAlign: align,
       textShadow,
@@ -95,7 +96,7 @@ export function TextLayer({ item, canvasW, canvasH, fit }: {
       width:item.jianying?.segment.fixedWidth?Math.max(fontSize*1.1,item.jianying.segment.fixedWidth):bgEnabled ? undefined : '100%',
       ...(item.jianying?.segment.fixedWidth ? {wordBreak:'break-all',lineHeight:1.06}:{}),
     }}>
-      {item.jianying?.segment.runs?.length ? <TitleRuns item={item} frame={frame} fps={fps}/> : String(props.text ?? '文字')}
+      {item.jianying?.segment.runs?.length || props.textGradients ? <TitleRuns item={item} frame={frame} fps={fps}/> : String(props.text ?? '文字')}
     </div>
   );
 

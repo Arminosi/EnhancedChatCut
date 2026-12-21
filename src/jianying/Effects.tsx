@@ -1,3 +1,4 @@
+import { glyphs, gradientCss, textRuns } from './gradient';
 import { Fragment, useId, useMemo, type CSSProperties, type ReactNode } from 'react';
 import { AbsoluteFill } from 'remotion';
 import type { Grade, MaskRect, TextRun } from '../../shared/jianying';
@@ -15,29 +16,55 @@ export function typography(run:TextRun,size:number):CSSProperties {
       return [Math.cos(angle(s.angle))*distance+'px',-Math.sin(angle(s.angle))*distance+'px',
         (s.diffuse??0)*size*3+'px',rgb(s.color,s.alpha)].join(' ');
     }).join(',') || 'none',
-    ...(g?.color?.length ? {backgroundImage:'linear-gradient('+(180-(g.angle??0))+'deg,'+
-      g.color.map((c,i)=>rgb(c)+' '+(g.percent?.[i]??i/(g.color.length-1))*100+'%').join(',')+')',
-      backgroundClip:'text',WebkitTextFillColor:'transparent'} : {}),
+    ...(g?.color?.length ? {backgroundImage:gradientCss(g),backgroundClip:'text',
+      WebkitBackgroundClip:'text',WebkitTextFillColor:'transparent'} : {}),
   };
 }
 
 export function TitleRuns({item,frame,fps}:{item:TimelineItem;frame:number;fps:number}) {
-  const s=item.jianying!.segment;
   const text=String(item.props?.text??'');
-  const type=s.animations?.find(a=>a.name==='预览打字' && a.duration>0);
-  const end=type?Math.ceil(unit((frame*1e6/fps-(type.start??0))/type.duration)*text.length):text.length;
-  const runs=s.runs??[];
+  const type=item.jianying?.segment.animations?.find(a=>a.name==='预览打字' && a.duration>0);
+  const runs=textRuns(item);
   const size=Number(item.props?.fontSize??54);
+  const progress=type?unit((frame*1e6/fps-(type.start??0))/type.duration):1;
+  const count=type ? glyphs(text).length : 0;
+  const reveal=progress<1?progress*count:Infinity;
+  const caret=progress<1?Math.round(reveal):-1;
+  let offset=0;
   return <>{runs.map((run,i)=>{
     const [from,to]=runs.length===1?[0,text.length]:run.range??[0,text.length];
-    const length=i===runs.length-1?text.length:to;
-    const cut=Math.max(from,Math.min(length,end));
-    const px=size*(run.size??5)/(runs[0]?.size??5);
-    return <span key={i} style={{...typography(run,px),fontSize:px,
+    const content=text.slice(from,i===runs.length-1?text.length:to);
+    const px=size*(item.jianying?.segment.fixedWidth || !item.jianying ? 1 : .965)*(run.size??5)/(runs[0]?.size??5);
+    const gradient=run.gradient;
+    const single=gradient?.mode && gradient.mode!=='all';
+    const italic = run.italic || item.props?.fontStyle==='italic';
+    const style:CSSProperties={fontSize:px,
       color:i && run.color?rgb(run.color):undefined,
-      fontStyle:i && run.italic?'italic':undefined,fontWeight:i && run.bold?700:undefined}}>
-      {text.slice(from,cut)}<span style={{visibility:'hidden'}}>{text.slice(cut,length)}</span>
-    </span>;
+      fontStyle:i && run.italic?'italic':undefined,fontWeight:i && run.bold?700:undefined};
+    const paint=typography(run,px);
+    if(!gradient && !item.jianying)delete paint.textShadow;
+    // Use one box around the complete run, including wrapped lines. Keep italic
+    // overhang inside the clipped background without changing the advance.
+    const box:CSSProperties=gradient?{display:'inline-block',maxWidth:'100%',verticalAlign:'baseline',
+      ...(item.jianying?{backgroundSize:'100% calc(100% + .32em)',backgroundPosition:'center'}:{}),
+      ...(italic?{paddingInline:'.12em',marginInline:'-.12em',
+        ...(item.jianying?{transform:'translate(-.055em,.025em)'}:{})}:{})}:{};
+    // Hidden glyphs reserve layout but do not clip the parent gradient.
+    // This keeps a whole-run gradient stationary during a typewriter reveal.
+    const letters=single || type ? glyphs(content) : [];
+    const parts=letters.length ? letters.map((ch,j)=>{
+      const at=offset++;
+      if(ch==='\n')return ch;
+      const cursor = (end:boolean) => <span aria-hidden style={{position:'absolute',top:'.14em',
+        left:end?'100%':0,width:'.07em',height:'1em',backgroundImage:gradient?gradientCss(gradient):undefined,
+        backgroundColor:gradient?undefined:'currentColor'}}/>;
+      return <span key={j} style={{position:'relative'}}>
+        {at===caret && cursor(false)}
+        <span style={{...(single?{...paint,...box}:{}),visibility:at>=caret && caret>=0?'hidden':undefined}}>{ch}</span>
+        {caret===count && at===count-1 && cursor(true)}
+      </span>;
+    }):content;
+    return <span key={i} style={{...style,...(!single?{...paint,...box}:{})}}>{parts}</span>;
   })}</>;
 }
 
@@ -73,11 +100,12 @@ function curve(points:NonNullable<Grade['curves']>[string] | undefined,x:number)
 }
 export function tables(grade:Grade) {
   return ['red','green','blue'].map((channel,index)=>{
+    const same=JSON.stringify(grade.curves?.luma)===JSON.stringify(grade.curves?.[channel]);
     const temp=grade.temperature??0,tone=grade.tone??0;
     const bias=([temp,-tone,-temp][index]+tone*.35)*.18;
     const wheel=(k:string)=>((grade.wheels?.[k]?.[channel]??0)+(grade.wheels?.[k]?.luma??0))*.2;
     return Array.from({length:256},(_,i)=>{
-      const x=curve(grade.curves?.[channel],curve(grade.curves?.luma,i/255));
+      const x=curve(same?undefined:grade.curves?.[channel],curve(grade.curves?.luma,i/255));
       return unit(Math.pow(unit(x+wheel('lift')*(1-x)),Math.exp(-wheel('gamma')))*(1+wheel('gain'))+
         wheel('offset')+bias).toFixed(5);
     }).join(' ');

@@ -36,3 +36,14 @@ class EditorManifestTests(unittest.TestCase):
         self.assertEqual(sound["speed"], 1.1)
         self.assertEqual(sound["source_range"]["start"], 300000)
         self.assertEqual(sound["media_path"], "in.wav")
+
+    def test_disabled_adjustments_stay_disabled(self):
+        from jianying_bridge.editor_manifest import _segment
+        segment = dict(id="clip", material_id="source", target_timerange=dict(duration=1000000))
+        refs = [dict(type="color_curves", luma=[dict(anchor=dict(x=0, y=.1))]),
+                dict(type="primary_color_wheels", lift=dict(luma=.3)),
+                dict(type="hsl", hue=.1, hsl_color_type=1)]
+        enabled = _segment(segment, dict(type="video"), refs)
+        self.assertEqual(set(enabled["grade"]), {"curves", "wheels", "hsl"})
+        segment.update(enable_color_curves=False, enable_color_wheels=False, enable_hsl=False)
+        self.assertNotIn("grade", _segment(segment, dict(type="video"), refs))

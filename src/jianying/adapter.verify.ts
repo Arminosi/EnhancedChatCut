@@ -108,3 +108,25 @@ assert.equal(changes[1]!.edit!.sequence,'child');
 const dirty=invalidRanges(original,visualState(saved,main));
 assert(dirty.length && dirty.every(r=>r.from===main.items[0]!.startFrame));
 console.log('PASS · nested change, high gain and reference invalidation');
+
+const { gradientCss, glyphs, textRuns, normalizeGradient } = await import('./gradient');
+const gradient = { angle: 90, mode: 'all', color: [[1,1,1],[1,0,0]], percent:[.66,1], alpha:[1,.5] };
+assert.equal(gradientCss(gradient), 'linear-gradient(180deg,#ffffffff 66%,#ff000080 100%)');
+assert.deepEqual(glyphs('文字👩‍🚒e\u0301'), ['文','字','👩‍🚒','e\u0301']);
+assert.deepEqual(normalizeGradient({color:gradient.color}).percent,[0,1]);
+const titles = { ...nested, tracks:[{id:'titles',kind:'text'}], segments:[
+  {...base,id:'title',track_id:'titles',kind:'text',text:'测试',runs:[{range:[0,2],gradient}]},
+]};
+const project = buildProject(titles,new Map(),{main:titles,children:{}});
+const title = activeTimeline(project.doc).items[0]!;
+const baseline = {snapshot:titles,links:project.links,name:'text',timeline:project.doc.activeTimelineId,clips:snapshotClips(project.doc)};
+const custom = {...gradient,mode:'single',angle:-45,alpha:[.35,.75]};
+title.props!.textGradients = {0:custom};
+assert.deepEqual(textRuns(title)[0]!.gradient,custom);
+assert.equal(title.jianying!.segment.runs![0]!.gradient!.mode,'all');
+assert.deepEqual(reviewAll(project.doc,baseline).changes[0]!.edit!.fields.runs, JSON.parse(JSON.stringify(textRuns(title))));
+title.props!.textGradients = {0:null};
+title.props!.color = '#ff0000';
+assert.deepEqual(textRuns(title)[0]!.color,[1,0,0]);
+assert.equal(textRuns(title)[0]!.gradient,null);
+console.log('PASS · editable gradient, opacity, direction, grapheme scope and writeback');

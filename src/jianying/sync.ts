@@ -1,5 +1,6 @@
 import type {Binding,ClipState,Edit,Segment} from '../../shared/jianying';
 import type {ProjectDoc,TimelineItem} from '../editor/types';
+import { textRuns } from './gradient';
 import type {Review} from './adapter';
 
 function fields(i:TimelineItem,height:number){
@@ -15,7 +16,7 @@ function fields(i:TimelineItem,height:number){
       opacity:(p.opacity??1)/(s?.style?.alpha||1)}}:{}),
     keyframes:i.keyframes??{},
     ...Object.fromEntries((['shadow','tracking','stroke','grade','animations','effect','mask','motionBlur','corners','runs'] as const)
-      .filter(k=>s?.[k]!==undefined).map(k=>[k,s![k]])),
+      .filter(k=>s?.[k]!==undefined).map(k=>[k,k==='runs'?textRuns(i):s![k]])),
   };
 }
 export function snapshotClips(doc:ProjectDoc,prior:ClipState[]=[]){

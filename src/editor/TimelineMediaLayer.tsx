@@ -285,6 +285,11 @@ export function SharedVideoVisualGroup({ group, fit, muted, canvasW, canvasH, pr
   );
 }
 
+function useVideoTrim(item: TimelineItem, frameOffset: number) {
+  const { fps } = useVideoConfig();
+  return Math.max(0, sourceFrameAt(item, frameOffset) + (item.jianying?.videoOffsetSeconds ?? 0) * fps);
+}
+
 export function BackgroundFillLayer({ item, frameOffset, canvasW, canvasH, browserRenderer }: {
   item: TimelineItem;
   frameOffset: number;
@@ -294,7 +299,7 @@ export function BackgroundFillLayer({ item, frameOffset, canvasW, canvasH, brows
 }) {
   const appearance = backgroundFillAppearanceFor(item, canvasW, canvasH);
   const opacity = clipOpacityAt(item, useCurrentFrame() + frameOffset);
-  const trimBefore = sourceFrameAt(item, frameOffset);
+  const trimBefore = useVideoTrim(item, frameOffset);
   const filters = item.filters;
   const style: CSSProperties = {
     width: '100%',
@@ -374,16 +379,21 @@ function PlainMediaFill({ props, trimBefore, volume }: {
               playbackRate={item.playbackRate ?? 1} volume={0} muted style={style} />
             {!groupedAudio && <MixedRuntimeAudio item={item} browserRenderer={browserRenderer} trimBefore={trimBefore}
               playbackRate={item.playbackRate ?? 1} volume={volume} />}</>
-          : <RuntimeVideo browserRenderer={browserRenderer} src={item.src!} trimBefore={trimBefore}
+          : <><RuntimeVideo browserRenderer={browserRenderer} src={item.src!} trimBefore={trimBefore}
               playbackRate={item.playbackRate ?? 1} volume={groupedAudio ? 0 : volume}
-              muted={groupedAudio || muted} style={style} />}
+              muted={groupedAudio || muted} style={style} />
+            {!!item.jianying?.segment.motionBlur && <Sequence from={1} durationInFrames={item.durationInFrames}>
+              <RuntimeVideo browserRenderer={browserRenderer} src={item.src!} trimBefore={trimBefore}
+                playbackRate={item.playbackRate ?? 1} volume={0} muted
+                style={{...style,opacity:Math.min(.5,Math.max(0,item.jianying.segment.motionBlur))}} />
+            </Sequence>}</>}
     </VisualClipSurface>
   );
 }
 
 export function MediaFill(props: MediaFillProps) {
   const { item, frameOffset, muted, groupedAudio, gainAt } = props;
-  const trimBefore = sourceFrameAt(item, frameOffset);
+  const trimBefore = useVideoTrim(item, frameOffset);
   const volume = (frame: number) => {
     const localFrame = frame + frameOffset;
     if (localFrame < 0 || localFrame >= item.durationInFrames) return 0;
