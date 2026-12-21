@@ -4,7 +4,7 @@ import { captionTrackEntries, type TimelineState, type TrackId } from '../editor
 import { collectTimelineSnapPoints, snapDraggedEdges, sortTimelineSnapPoints, type SnapDraggedEdgesOptions, type SnapPoint } from '../editor/snap';
 import type { CaptionPage, CaptionsData } from './types';
 import type { TranscriptWord } from '../transcript/types';
-import { isManualCaptionEntry, resizeManualCue, type ManualCueEdge } from './manualCaptions';
+import { JIANYING_LANE, isManualCaptionEntry, resizeManualCue, type ManualCueEdge } from './manualCaptions';
 import type { CaptionSelectionRef } from './captionSelection';
 import { captionDragMoveMode, clampTimelineSelectionDelta, resolveCaptionDragSelection, type TimelineSelectionMovePreview } from './captionGroupMove';
 
@@ -54,6 +54,12 @@ interface SelectionMoveDrag extends CueTimingDrag {
 
 export function manualCueTargets(captions: CaptionsData | null): Map<string, ManualCueTarget> {
   const targets = new Map<string, ManualCueTarget>();
+  if (captions?.jianyingCues) {
+    const words = captions.words ?? [];
+    words.forEach((word, index) => {
+      if (word.id) targets.set(word.id, { laneId: JIANYING_LANE, index, words });
+    });
+  }
   captions?.sourceEntries?.forEach((entry) => {
     if (!isManualCaptionEntry(entry)) return;
     const words = entry.words ?? [];

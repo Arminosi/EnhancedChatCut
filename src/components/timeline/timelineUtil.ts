@@ -10,19 +10,18 @@ import {
 
 /** sticky track-head: pad 16 + compact label + track actions + 4px gaps */
 export const HEADER_W = 212;
-export const MIN_ROW = 34;
+export const MIN_ROW = 28;
 export const RULER_H = TIMELINE_RULER_HEIGHT;
-/** Equal-height tracks without per-row duck controls. */
+/** Default height for overlay video tracks. */
 export const TRACK_ROW = TIMELINE_DEFAULT_TRACK_HEIGHT;
-export const MAX_ROW = 72;
-// Clip fill by item kind: video/image=blue, audio=green,
-// motion-graphic=pink, text=amber). Video/image also render a media thumbnail on top.
+export const MAX_ROW = 180;
+// Video, audio and text have distinct fills under thumbnails and waveforms.
 export const CLIP_COLOR: Record<TimelineItem['kind'], string> = {
-  video: theme.clipVideo, image: theme.clipVideo, gif: theme.clipVideo, svg: theme.clipVideo,
+  video: '#004d50', image: '#004d50', gif: '#004d50', svg: '#004d50',
   solid: '#4a5568',
-  sequence: '#5b4b8a',
-  audio: theme.clipAudio,
-  'motion-graphic': theme.clipMg, text: theme.clipText,
+  sequence: '#004d50',
+  audio: '#003b4c',
+  'motion-graphic': theme.clipMg, text: '#994d39',
 };
 /** default time scale — 1s ≈ 36px @30fps (shorter clips, less “giant color block”) */
 export const PX_PER_FRAME = 1.2;

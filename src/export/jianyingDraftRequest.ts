@@ -50,6 +50,7 @@ export interface JianyingDraftCaption {
   trackName?: string;
   key?: string;
   lane?: string;
+  layer?: number;
 }
 
 export interface JianyingDraftPayload {
@@ -107,7 +108,7 @@ function playbackSpans(item: TimelineItem & { kind: FileClipKind }, fps: number)
 type ExportLane = { trackName: string; layer: number; lane?: string };
 function identity(placement: TimelinePlacement, lane: ExportLane | undefined, ...ids: unknown[]) {
   if (!lane?.lane) return {};
-  return { lane: lane.lane, key: JSON.stringify([placement.ancestorTracks?.map(a => a.itemId), placement.timeline.id, ...ids]) };
+  return { lane: lane.lane, layer: lane.layer, key: JSON.stringify([placement.ancestorTracks?.map(a => a.itemId), placement.timeline.id, ...ids]) };
 }
 
 function laneOrder(placement: TimelinePlacement, track: TrackId): number[] {
@@ -124,7 +125,9 @@ function compareLaneOrder(a: number[], b: number[]): number {
 
 function placedClips(placement: TimelinePlacement, lanes: Map<TrackId, ExportLane>): JianyingDraftClip[] {
   const { timeline } = placement;
-  const ancestorMuted = placement.ancestorTracks?.some(({ timeline, track }) => timeline.tracks?.[track]?.muted);
+  const muted = (t: TimelinePlacement['timeline'], id: TrackId) => t.tracks?.[id]?.muted ||
+    (!t.tracks?.[id]?.solo && Object.values(t.tracks ?? {}).some(row => row?.solo));
+  const ancestorMuted = placement.ancestorTracks?.some(({ timeline, track }) => muted(timeline, track));
   return timeline.items.filter(isDraftClipItem).filter((item) => lanes.has(item.track))
     .flatMap((item) => playbackSpans(item, timeline.fps).flatMap((span, part) => {
     const placed = placeRange(placement, span.startFrame, span.endFrame);
@@ -138,7 +141,7 @@ function placedClips(placement: TimelinePlacement, lanes: Map<TrackId, ExportLan
       durationInFrames: placed.rootDuration,
       srcInFrame: still ? 0 : sourceFrameAt(span, placed.localStart - span.startFrame),
       playbackRate: still ? 1 : span.playbackRate * placement.rate,
-      volume: ancestorMuted || timeline.tracks?.[item.track]?.muted ? 0 : item.volume,
+      volume: ancestorMuted || muted(timeline, item.track) ? 0 : item.volume,
       name: item.name,
       ...lanes.get(item.track),
     }];

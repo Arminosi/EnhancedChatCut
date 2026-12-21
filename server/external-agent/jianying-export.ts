@@ -40,6 +40,7 @@ export interface JianyingExportClip {
 }
 
 export interface JianyingExportCaption {
+  layer?: number;
   kind?: 'text' | 'subtitle';
   hidden?: boolean;
   startMs: number;

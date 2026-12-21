@@ -43,8 +43,8 @@ try {
   await writeFile(index, '{"all_draft_store":[{"remote_id":9223372036854775806}]}');
   await mkdir(join(draftsDir, '测试'));
   const opts = { stateDir: join(base, 'profile'), run };
-  const cue = { key: 'cue', lane: 'c', trackName: '同名', text: '字幕', startMs: 0, endMs: 1000 };
-  const title = { ...cue, key: 'title', kind: 'text' as const, text: '标题' };
+  const cue = { layer: 0, key: 'cue', lane: 'c', trackName: '同名', text: '字幕', startMs: 0, endMs: 1000 };
+  const title = { ...cue, layer: 1, key: 'title', kind: 'text' as const, text: '标题' };
   const req = {
     projectId: 'p',
     timelineId: 't',
@@ -96,6 +96,14 @@ try {
   assert.equal(edited.materials.texts[0].content, '新字幕');
   assert.deepEqual(edited.materials.texts[1], original.materials.texts[1]);
   calls.length = 0;
+  cue.layer = 2;
+  assert.equal((await save()).changes, 1);
+  assert.deepEqual(calls, []);
+  const reordered = await load();
+  assert.equal(reordered.render_index_track_mode_on, true);
+  assert.deepEqual(reordered.tracks.map((t: {id:string}) => t.id), [original.tracks[1].id, original.tracks[0].id]);
+  assert.equal(reordered.tracks[1].segments[0].track_render_index, 1);
+  assert.equal(reordered.tracks[1].flag, original.tracks[0].flag);
   req.captions.pop();
   cue.startMs = 400;
   assert.equal((await save()).changes, 2);

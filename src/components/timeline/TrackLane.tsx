@@ -7,7 +7,7 @@ import { theme, themeAlpha } from '../../theme';
 import { Icon } from '../icons';
 import {
   TRANSITION_LABELS, isItemSelected, timelineTrackIds, trackKind,
-  type TimelineItem, type TimelineState, type TrackId, type TransitionItem, type TransitionType,
+  type ProjectDoc, type TimelineItem, type TimelineState, type TrackId, type TransitionItem, type TransitionType,
 } from '../../editor/types';
 import { upsertKeyframe } from '../../editor/keyframes';
 import { getKeyframePropertyDefinition } from '../../editor/keyframeRegistry';
@@ -24,6 +24,7 @@ import {
   CLIP_COLOR, fmt, intersectFrameRange, visibleTimelineItems, waveformPath,
   type EditMode, type TimelineFrameWindow, type TimelineIndexes,
 } from './timelineUtil';
+import { SequenceStrip } from './SequenceStrip';
 import { ClipMediaLayers } from './ClipMediaLayers';
 import { isPreviewable } from '../../media/clipPreview';
 import { canDropMediaAsset, hasCompatibleMediaDrag, parseMediaAssetDrag } from '../../media/drag';
@@ -101,6 +102,7 @@ function ClipEffectBadges({
 }
 
 interface TrackLaneProps {
+  project?: ProjectDoc;
   trackId: TrackId;
   indexes: TimelineIndexes;
   state: TimelineState;
@@ -112,7 +114,7 @@ interface TrackLaneProps {
   hidden: boolean;
   muted: boolean;
   px: number;
-  rowHeight: number;
+  rowHeight: number; laneOffset?: (a:TrackId,b:TrackId)=>number;
   visibleWindow: TimelineFrameWindow;
   pinnedItemIds: ReadonlySet<string>;
   selectionMovePreview: TimelineSelectionMovePreview | null;
@@ -131,7 +133,7 @@ interface TrackLaneProps {
 }
 
 export function TrackLane({
-  trackId, state, commands, pointer, editMode, pickMode, locked, hidden, muted, px, rowHeight,
+  trackId, project, state, commands, pointer, editMode, pickMode, locked, hidden, muted, px, rowHeight, laneOffset,
   visibleWindow, pinnedItemIds, selectionMovePreview, indexes, libDropTarget, setLibDropTarget,
   applyLibraryToClip, applyLibraryToTrack, rippleOnDrop, overwriteOnDrop,
   frameFromClientX, onContextMenu, onTransitionContextMenu, onTrackContextMenu, scrollRef, onDropExternalFiles,
@@ -166,7 +168,7 @@ export function TrackLane({
   const dragOffsetY = drag?.mode === 'move'
     && trackKind(state, drag.targetTrack) === trackKind(state, drag.baseTrack)
     && !state.tracks?.[drag.targetTrack]?.locked
-    ? (trackIds.indexOf(drag.targetTrack) - trackIds.indexOf(drag.baseTrack)) * rowHeight
+    ? laneOffset?.(drag.baseTrack,drag.targetTrack) ?? (trackIds.indexOf(drag.targetTrack) - trackIds.indexOf(drag.baseTrack)) * rowHeight
     : 0;
   return (
     <div
@@ -290,7 +292,7 @@ export function TrackLane({
           <div
             key={it.id}
             className={`cc-timeline-clip${selected ? ' is-selected' : ''}${isLibOver ? ' is-library-over' : ''}${audioMuted ? ' is-audio-muted' : ''}`}
-            data-timeline-clip
+            data-timeline-clip data-kind={it.kind}
             title={clipTitle}
             data-clip-kind={it.kind}
             onPointerDown={(e) => {
@@ -359,25 +361,31 @@ export function TrackLane({
               }
             }}
             style={{
-              position: 'absolute', left: Math.max(0, start) * px, top: 4, height: rowHeight - 8, width: dur * px,
+              position: 'absolute', left: Math.max(0, start) * px, top: 1, height: rowHeight - 4, width: dur * px,
               background: CLIP_COLOR[it.kind] ?? theme.clipMg,
               // The video thumbnail frame bar is drawn by ClipMediaLayers (CSS background cannot load mp4); the image still uses itself as the background
               backgroundImage: it.kind === 'image' && it.src ? `linear-gradient(90deg, transparent 0%, rgba(0,0,0,.4) 78%), url(${it.src})` : undefined,
               backgroundSize: 'auto 100%', backgroundRepeat: 'no-repeat',
-              borderRadius: 3, color: '#fff', fontSize: 11,
-              display: 'flex', alignItems: 'flex-end', padding: '0 8px 5px', gap: 6, overflow: 'hidden', whiteSpace: 'nowrap',
+              borderRadius: 5, color: '#fff', fontSize: 11,
+              display: 'flex', alignItems: 'flex-start', padding: '2px 3px 0', gap: 3, overflow: 'hidden', whiteSpace: 'nowrap',
               transform: dragging && dragOffsetY ? `translate3d(0, ${dragOffsetY}px, 0)` : undefined,
               zIndex: dragging ? 10 : undefined,
               cursor: pickMode ? 'copy' : locked ? 'not-allowed' : editMode === 'slip' ? canSlip ? 'ew-resize' : 'not-allowed' : editMode === 'blade' || editMode === 'pen' ? 'crosshair' : 'grab', userSelect: 'none', touchAction: 'none',
             }}
           >
+            {it.kind === 'sequence' && project && it.timelineId && (
+              <SequenceStrip project={project} id={it.timelineId} px={px} fps={state.fps}
+                height={Math.max(4,rowHeight - 24)} clipStartFrame={start} durationInFrames={dur}
+                srcInFrame={renderSrcIn} playbackRate={renderPlaybackRate} visibleWindow={visibleWindow} />
+            )}
             {(it.kind === 'audio' || it.kind === 'video') && (
+              <div style={{position:'absolute',inset:'18px 0 0',pointerEvents:'none',overflow:'hidden'}}>
               <ClipMediaLayers
-                item={it} px={px} fps={state.fps} height={rowHeight - 8}
+                item={it} px={px} fps={state.fps} height={Math.max(4,rowHeight - 24)}
                 clipStartFrame={start} durationInFrames={dur}
                 srcInFrame={renderSrcIn} playbackRate={renderPlaybackRate}
                 visibleWindow={visibleWindow}
-              />
+              /></div>
             )}
             {overlapSpans.map((span) => (
               <span
@@ -456,7 +464,8 @@ export function TrackLane({
             {/* trim handles (hidden in blade / pen / selection-pick modes) */}
             {showHandles && <div onPointerDown={(e) => startDrag(e, it.id, 'trim-left', it.startFrame, it.durationInFrames, it.track, it.srcInFrame ?? 0)}
               style={{ position: 'absolute', left: 0, top: 0, width: 8, height: '100%', cursor: 'ew-resize', background: editMode === 'trim' || editMode === 'rate-stretch' ? themeAlpha.accent(0.5) : selected ? themeAlpha.shadow(0.25) : 'transparent' }} />}
-            <span className={`cc-clip-label${it.kind === 'audio' ? ' audio' : ''}`}>{it.name}</span>
+            {it.playbackRate && it.playbackRate!==1 ? <span className="cc-clip-speed">变速 {+it.playbackRate.toFixed(2)}X</span>:null}
+            <span className={`cc-clip-label${it.kind === 'audio' ? ' audio' : ''}`}>{it.kind==='text' ? String(it.props?.text ?? it.name) : it.kind==='sequence' ? '▣ '+it.name : it.name}</span>
             {showHandles && <div onPointerDown={(e) => startDrag(e, it.id, 'trim-right', it.startFrame, it.durationInFrames, it.track, it.srcInFrame ?? 0)}
               style={{ position: 'absolute', right: 0, top: 0, width: 8, height: '100%', cursor: 'ew-resize', background: editMode === 'trim' || editMode === 'rate-stretch' ? themeAlpha.accent(0.5) : selected ? themeAlpha.shadow(0.25) : 'transparent' }} />}
           </div>

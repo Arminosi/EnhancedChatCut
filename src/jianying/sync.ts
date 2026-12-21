@@ -1,5 +1,5 @@
 import type {Binding,ClipState,Edit,Segment} from '../../shared/jianying';
-import type {ProjectDoc,TimelineItem} from '../editor/types';
+import {timelineTrackIds,trackKind,type ProjectDoc,type TimelineItem} from '../editor/types';
 import { textRuns } from './gradient';
 import type {Review} from './adapter';
 
@@ -47,8 +47,8 @@ export function snapshotClips(doc:ProjectDoc,prior:ClipState[]=[]){
         const s:Segment|undefined=c.jianyingCues![w.id];
         const override=c.wordOverrides?.[i];
         result.push({item:w.id,timeline:t.id,sequence,id:byItem.get(w.id)?.id??s?.id??'',type:'subtitle',fps:t.fps,
-          fields:{text:override?.text??w.text,words:s?.words,track:track?.jianyingTrackId,visible:!track?.hidden&&!override?.hidden,
-            start:Math.round(w.start*1000),length:Math.round((w.end-w.start)*1000)}});
+          fields:{text:override?.text??w.text,words:s?.words,track:track?.jianyingTrackId,visible:c.enabled!==false&&!track?.hidden&&!override?.hidden,
+            start:Math.round((w.start+(override?.timingOffsetMs??0))*1000),length:Math.round((w.end-w.start)*1000)}});
       });
     }
   }
@@ -60,6 +60,24 @@ export function reviewAll(doc:ProjectDoc,binding:Binding){
   const changes:Review[]=[],skipped:string[]=[];
   const before=binding.clips!;
   const now=snapshotClips(doc,before);
+  for (const t of doc.timelines) {
+    const sequence = before.find(c => c.timeline === t.id)?.sequence;
+    if (!sequence || (!t.manualTrackOrder && !binding.orders?.[sequence])) continue;
+    const ids = timelineTrackIds(t);
+    const ordered = [...ids.filter(id => trackKind(t,id) !== 'audio').reverse(),
+      ...ids.filter(id => trackKind(t,id) === 'audio')];
+    const native = ordered.flatMap(id => t.tracks?.[id]?.jianyingTrackId ?? []);
+    const trackOrder = native.filter((id, i) => id !== native[i-1]);
+    if (new Set(trackOrder).size !== trackOrder.length) {
+      skipped.push(t.name+' · 同一剪映轨道拆出的字幕和文字须保持相邻');
+      continue;
+    }
+    const prior = binding.orders?.[sequence]?.filter(id => trackOrder.includes(id));
+    if (trackOrder.length > 1 && !equal(prior, trackOrder)) {
+      changes.push({id:'tracks:'+sequence,label:t.name+' · 轨道层级',before:'原层级',value:'调整轨道顺序',
+        edit:{sequence,id:'tracks',fields:{trackOrder}}});
+    }
+  }
   const previous=new Map(before.map(b=>[b.item,b]));
   const current=new Map(now.map(b=>[b.item,b]));
   const display=(c:ClipState)=> (doc.timelines.find(t=>t.id===c.timeline)?.name??'已移除')+' · '+

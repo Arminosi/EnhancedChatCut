@@ -27,6 +27,8 @@ import {
   shouldClearCaptionSelectionFromPointer,
 } from '../../captions/captionSelectionInteraction';
 import type { TimelineProps } from './timelineTypes';
+import { useTrackLayout } from './useTrackLayout';
+import './jianyingTimeline.css';
 import { useTimelineController } from './useTimelineController';
 
 export function Timeline(props: TimelineProps) {
@@ -45,7 +47,7 @@ export function Timeline(props: TimelineProps) {
     closeTrackDrillMenu, backFromTrackDrillMenu, recorder, toggleCaptions,
     pickMode, addSelectionToChat, ctxMenu, setCtxMenu, fxClip, setFxClip, clipJob, setClipJob,
     beginRelink, relinkFile, beginTrackInsert, insertTrackFiles, exportMg, convertToVideo,
-    innerW, visibleWindow, rowHeightOf, tracksHeight,
+    innerW, visibleWindow, rowHeightOf, tracksHeight, trackScale, setResize, laneOffset,
     majorFrames, minorFrames, minorTicksPerMajor, rulerSpanFrames,
     frameFromClientX, trackFromClientY, copyCaptionSelections, pasteCaptionClipboard,
     pointer, drag, marquee, pickDrag, startPick, onPointerMove, onPointerUp, onPointerCancel,
@@ -54,6 +56,8 @@ export function Timeline(props: TimelineProps) {
     clearHoverPreview, updateHoverPreview, startSeekGesture, updateSeekGesture, finishSeekGesture,
     markers, zoneIn, zoneOut, editing, editMarker, setEditMarker, pinnedItemIds,
   } = useTimelineController(props);
+  const {handle, drop} = useTrackLayout(trackIds,commands,scrollRef,innerRef,rowHeightOf,trackScale,setResize);
+  const solo = trackIds.some(id=>state.tracks?.[id]?.solo);
 
   return (
     <section
@@ -134,19 +138,22 @@ The playhead line/triangle is pointerEvents:none, click it to click the ruler - 
             const trackCaptions = meta.kind === 'caption' ? captionsOnTrack(state, trackId) : null;
             const dragIsAudio = drag ? indexes.itemById.get(drag.id)?.kind === 'audio' : false;
             const isDropTarget = drag?.mode === 'move' && drag.targetTrack === trackId && meta.kind === (dragIsAudio ? 'audio' : 'video') && !state.tracks?.[trackId]?.locked;
-            const hidden = meta.kind === 'caption' ? !trackCaptions?.enabled : config.hidden ?? false;
+            const hidden = meta.kind === 'caption' ? !!config.hidden || !trackCaptions?.enabled : config.hidden ?? false;
             const headConfig = meta.kind === 'caption' ? { ...config, hidden } : config;
             const locked = config.locked ?? false;
-            const kindLabel = meta.kind === 'video' ? '视频' : meta.kind === 'audio' ? '音乐' : '字幕';
+            const items = indexes.itemsByTrack.get(trackId);
+            const textLane = !!items?.length && items.every(item => item.kind === 'text');
+            const kindLabel = textLane ? '文字' : meta.kind === 'video' ? '视频' : meta.kind === 'audio' ? '音乐' : '字幕';
             // Stable title (类型+序号) plus optional custom name as a second row,
             // so track naming never drifts when AI creates tracks with its own labels.
             const titleName = locale === 'en' ? alias : `${t(kindLabel)}${alias.slice(1)}`;
             const customName = config.name || undefined;
             const deletePlan = trackDeletePlan(state, trackId);
             return (
-              <div key={trackId} className="cc-track-row" style={{ height: rowHeightOf(trackId), background: isDropTarget ? `color-mix(in srgb, ${theme.success} 15%, ${theme.bg})` : undefined }}>
+              <div key={trackId} className="cc-track-row" data-track-id={trackId} data-kind={meta.kind}
+                data-insert={drop?.id===trackId ? drop.before?'above':'below' : undefined} style={{ height: rowHeightOf(trackId), background: isDropTarget ? `color-mix(in srgb, ${theme.success} 15%, ${theme.bg})` : undefined }}>
                 <TrackHead
-                  trackId={trackId} kind={meta.kind} trackName={titleName} customName={customName} config={headConfig}
+                  trackId={trackId} kind={meta.kind} textLane={textLane} trackName={titleName} customName={customName} config={headConfig}
                   deleteBlockedReason={deletePlan.blockedReason}
                   onDelete={() => {
                     if (deletePlan.requiresConfirmation
@@ -155,6 +162,8 @@ The playhead line/triangle is pointerEvents:none, click it to click the ruler - 
                   }}
                   menuElevated={captionMenu?.id === trackId || duckMenu?.id === trackId}
                   width={HEADER_W} commands={commands}
+                  reorder={handle(trackId,false,locked)} resize={handle(trackId,true,locked)}
+                  height={rowHeightOf(trackId)}
                   onToggleCaptions={() => toggleCaptions(trackId)}
                   // Both menus are attached with trigger buttons, top clamping margin = maximum menu height + margin (captions 420, dodge ≈ 300);
                   // When the caption menu is clipped to the left, space should be reserved for the translation submenu that pops to the right (212+4+128)
@@ -180,7 +189,7 @@ The playhead line/triangle is pointerEvents:none, click it to click the ruler - 
                   )}
                 </TrackHead>
                 {meta.kind === 'caption' ? <CaptionTrackLane state={state} captions={trackCaptions} trackId={trackId}
-                  playheadFrame={playheadRef.current} px={px} rowHeight={rowHeightOf(trackId)} locked={locked} hidden={hidden} snapping={snapping}
+                  playheadFrame={playheadRef.current} px={px} laneOffset={laneOffset} rowHeight={rowHeightOf(trackId)} locked={locked} hidden={hidden} snapping={snapping}
                   trackFromClientY={trackFromClientY}
                   selectedCaptions={selectedCaptions} selectedItemIds={selectedIdsOf(state)}
                   selectionMovePreview={activeSelectionMovePreview}
@@ -214,9 +223,9 @@ The playhead line/triangle is pointerEvents:none, click it to click the ruler - 
                   onCopyCue={() => { copyCaptionSelections(); }}
                   onPasteCue={pasteCaptionClipboard}
                   onDelete={(laneId, index) => trackCaptions && commands.updateCaptions(removeManualCue(trackCaptions, laneId, index), trackId)} /> : <TrackLane
-                  trackId={trackId} indexes={indexes} state={state} commands={commands} pointer={pointer}
-                  editMode={editMode} pickMode={pickMode} locked={locked} hidden={hidden} muted={config.muted ?? false}
-                  px={px} rowHeight={rowHeightOf(trackId)} visibleWindow={visibleWindow}
+                  trackId={trackId} project={props.project} indexes={indexes} state={state} commands={commands} pointer={pointer}
+                  editMode={editMode} pickMode={pickMode} locked={locked} hidden={hidden} muted={!!config.muted || (solo && !config.solo)}
+                  px={px} laneOffset={laneOffset} rowHeight={rowHeightOf(trackId)} visibleWindow={visibleWindow}
                   pinnedItemIds={pinnedItemIds}
                   selectionMovePreview={captionSelectionMovePreview}
                   libDropTarget={libDropTarget} setLibDropTarget={setLibDropTarget}

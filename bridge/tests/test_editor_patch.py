@@ -21,6 +21,19 @@ class EditorPatchTests(unittest.TestCase):
     def patch(self, *changes):
         apply_changes(self.doc, list(changes), lambda: "new-id", lambda _: None)
 
+    def test_reorder_tracks_preserves_type_and_other_slots(self):
+        self.child["tracks"].extend([dict(id="other", segments=[]), dict(id="video", segments=[])])
+        def move(order):
+            self.patch(dict(id="tracks", sequence="inner", fields=dict(trackOrder=order)))
+        for invalid in ([], ["track", "track"], ["video", "absent"]):
+            with self.assertRaises(BridgeError):
+                move(invalid)
+        move(["video", "track"])
+        self.assertEqual([t["id"] for t in self.child["tracks"]], ["video", "other", "track"])
+        self.assertEqual(self.child["tracks"][2]["segments"][0]["track_render_index"], 2)
+        self.assertTrue(self.child["render_index_track_mode_on"])
+        self.assertEqual(self.caption["type"], "subtitle")
+
     def test_recognized_text_preserves_identity(self):
         self.patch(dict(id="cue", sequence="inner", fields=dict(text="updated")))
         self.assertEqual(self.caption["recognize_task_id"], "reco")

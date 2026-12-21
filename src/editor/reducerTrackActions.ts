@@ -121,11 +121,13 @@ export function applyTrackAction(
     case 'track.update': {
       if (!timelineTrackIds(s).includes(a.track)) return s;
       const primaryCaption = defaultTrackId(s, 'caption');
-      if (a.patch.order !== undefined && primaryCaption && s.tracks?.[primaryCaption]?.captions === undefined && s.captions) {
+      const reorder = a.patch.order !== undefined || a.patch.layer !== undefined;
+      if (reorder && s.tracks?.[a.track]?.locked) return s;
+      if (reorder && primaryCaption && s.tracks?.[primaryCaption]?.captions === undefined && s.captions) {
         return reduceTimeline(withTrackCaptions(s, s.captions, primaryCaption), a);
       }
       const current = s.tracks?.[a.track] ?? { kind: trackKind(s, a.track) };
-      const { order, role, audioRouting, ...rest } = a.patch;
+      const { order, layer, role, audioRouting, ...rest } = a.patch;
       const next: TrackFlags = { ...current, ...rest };
       const isCaption = trackKind(s, a.track) === 'caption';
       const captionHidden = isCaption && typeof rest.hidden === 'boolean' ? rest.hidden : undefined;
@@ -137,18 +139,21 @@ export function applyTrackAction(
       }
       if (next.role !== 'follower') delete next.audioRouting;
       if (isCaption) {
-        delete next.hidden;
+        if (captionHidden !== undefined) delete next.hidden;
         delete next.muted;
         delete next.role;
         delete next.audioRouting;
       }
       let trackOrder = timelineTrackIds(s);
-      if (order !== undefined) {
+      if (layer !== undefined && Number.isFinite(layer)) {
+        trackOrder = trackOrder.filter(id => id !== a.track);
+        trackOrder.splice(Math.max(0, Math.min(trackOrder.length, Math.round(layer))), 0, a.track);
+      } else if (order !== undefined) {
         const kind = trackKind(s, a.track);
         trackOrder = placeTrack(s, a.track, kind, Math.round(order));
       }
-      let nextState = { ...s, trackOrder, tracks: { ...s.tracks, [a.track]: next } };
-      if (order !== undefined && isCaption) {
+      let nextState = { ...s, ...(reorder ? {manualTrackOrder:true} : {}), trackOrder, tracks: { ...s.tracks, [a.track]: next } };
+      if (reorder && isCaption) {
         const primary = defaultTrackId(nextState, 'caption');
         nextState = { ...nextState, captions: primary ? captionsOnTrack(nextState, primary) : null };
       }

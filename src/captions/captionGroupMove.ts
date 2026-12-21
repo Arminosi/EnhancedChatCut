@@ -7,7 +7,7 @@ import {
   type TrackId,
 } from '../editor/types';
 import type { CaptionsData, CaptionSourceEntry } from './types';
-import { isManualCaptionEntry } from './manualCaptions';
+import { isManualCaptionEntry, nativeCuePatch } from './manualCaptions';
 import {
   captionSelectionKey,
   resolveOrderedCaptionSelections,
@@ -313,6 +313,14 @@ function moveAutomaticCaptionSelections(
         wordRef: location.wordRefs[position]!,
       })));
     const uniqueTargets = new Map(targets.map((target) => [target.wordRef, target]));
+    if (captions.jianyingCues && captions.words) {
+      const selected = new Set(targets.map(t => t.index));
+      const moved = captions.words.map((word,index) => selected.has(index)
+        ? {...word, start:word.start+deltaMs, end:word.end+deltaMs} : word);
+      moved.sort((a,b) => a.start-b.start);
+      next = withCaptionTrack(next, trackId, {...captions, ...nativeCuePatch(captions, moved)});
+      continue;
+    }
     for (const { index, wordRef } of uniqueTargets.values()) {
       const sourceItemId = sourceByOverrideIndex.get(index);
       if (sourceItemId && selectedItemIds.has(sourceItemId)) continue;

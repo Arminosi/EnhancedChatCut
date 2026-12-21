@@ -1,13 +1,14 @@
 import type { RefObject } from 'react';
 import type { PlayerRef } from '@remotion/player';
 import type { EditorCommands } from '../../editor/store';
-import type { TimelineState, TrackId } from '../../editor/types';
+import type { ProjectDoc, TimelineState, TrackId } from '../../editor/types';
 import type { SlipPreview } from '../../editor/slip';
 import type { CaptionSelectOptions, CaptionSelectionRef } from '../../captions/captionSelection';
 import type { TimelineShortcutApi } from '../../shortcuts/timelineApi';
 
 export interface TimelineProps {
   state: TimelineState;
+  project?: ProjectDoc;
   commands: EditorCommands;
   /** projectFrameRateLock(doc): why the project frame rate is fixed, or null while it can change */
   frameRateLock?: string | null;

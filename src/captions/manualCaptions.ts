@@ -128,6 +128,33 @@ export function appendManualCueToFirstLane(
   return appendManualCue(next, lane.id, text, startMs, endMs);
 }
 
+export const JIANYING_LANE = '__jianying__';
+
+export function editableWords(captions: CaptionsData, laneId: string) {
+  if (laneId === JIANYING_LANE && captions.jianyingCues) return captions.words;
+  return captions.sourceEntries?.find(entry => entry.id === laneId && isManualCaptionEntry(entry))?.words;
+}
+
+// Native segments use stable word IDs, but overrides use positions in the sorted array.
+export function nativeCuePatch(captions: CaptionsData, words: TranscriptWord[], from = captions): Partial<CaptionsData> {
+  const cueOffsets: CaptionsData['cueOffsets'] = {};
+  const jianyingCues: CaptionsData['jianyingCues'] = {};
+  const wordOverrides: CaptionsData['wordOverrides'] = {};
+  const indices = new Map(captions.words?.map((w,i) => [w.id,i]));
+  words.forEach(({id},i) => {
+    if (!id) return;
+    const src = indices.has(id) ? captions : from;
+    const index = indices.get(id) ?? src.words?.findIndex(w => w.id === id);
+    const cue = src.jianyingCues?.[id];
+    const offset = src.cueOffsets?.[id];
+    const override = index !== undefined && src.wordOverrides?.[index];
+    if (cue) jianyingCues[id] = cue;
+    if (offset) cueOffsets[id] = offset;
+    if (override) wordOverrides[i] = override;
+  });
+  return {words, cueOffsets, jianyingCues, wordOverrides};
+}
+
 export function updateManualCue(
   captions: CaptionsData,
   laneId: string,
@@ -136,7 +163,7 @@ export function updateManualCue(
   startMs: number,
   endMs: number,
 ): Partial<CaptionsData> | null {
-  const current = captions.sourceEntries?.find((entry) => entry.id === laneId && isManualCaptionEntry(entry))?.words?.[index];
+  const current = editableWords(captions, laneId)?.[index];
   if (!current) return null;
   const cue = manualCue(text, startMs, endMs, current.id);
   if (!cue) return null;
@@ -193,7 +220,7 @@ export function resizeManualCue(
   edge: ManualCueEdge,
   deltaMs: number,
 ): Partial<CaptionsData> | null {
-  const words = captions.sourceEntries?.find((entry) => entry.id === laneId && isManualCaptionEntry(entry))?.words;
+  const words = editableWords(captions, laneId);
   const cue = words?.[index];
   const timing = words ? resizedManualCueTiming(words, index, edge, deltaMs) : null;
   return cue && timing ? updateManualCue(captions, laneId, index, cue.text, timing.start, timing.end) : null;
@@ -216,6 +243,9 @@ function mapManualLane(
   laneId: string,
   update: (words: TranscriptWord[]) => TranscriptWord[],
 ): Partial<CaptionsData> {
+  if (laneId === JIANYING_LANE && captions.jianyingCues) {
+    return nativeCuePatch(captions, update(captions.words ?? []));
+  }
   const entries = (captions.sourceEntries ?? []).map((entry) =>
     entry.id === laneId && isManualCaptionEntry(entry)
       ? { ...entry, words: update(entry.words ?? []) }

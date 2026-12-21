@@ -5,7 +5,7 @@ const timeline = readFileSync(new URL('./Timeline.tsx', import.meta.url), 'utf8'
 const lane = readFileSync(new URL('./TrackLane.tsx', import.meta.url), 'utf8');
 const css = readFileSync(new URL('../../index.css', import.meta.url), 'utf8');
 
-assert.match(timeline, /muted=\{config\.muted \?\? false\}/);
+assert.match(timeline, /muted=\{!!config\.muted \|\| \(solo && !config\.solo\)\}/);
 assert.match(lane, /muted:\s*boolean/);
 assert.match(lane, /muted\s*&&\s*\(it\.kind === 'audio' \|\| it\.kind === 'video'\)/);
 assert.match(lane, /is-audio-muted/);

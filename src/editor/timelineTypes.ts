@@ -31,6 +31,7 @@ export interface TimelineState {
   items: TimelineItem[];
   /** visual top-to-bottom order of stable track ids */
   trackOrder?: TrackId[];
+  manualTrackOrder?: boolean;
   /** per-track metadata (keyed by stable TrackId; legacy states only have flags) */
   tracks?: Partial<Record<TrackId, TrackFlags>>;
   /** transitions between adjacent same-track clips (transition_item) */

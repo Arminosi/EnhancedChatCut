@@ -7,6 +7,7 @@ import { clipTiming, isRetimable } from './jianying-export-timing.ts';
 export const digest = (value: string) => createHash('sha256').update(value).digest('hex');
 type Range = { start: number; duration: number };
 interface Segment {
+  track_render_index?: number;
   id: string;
   raw_segment_id: string;
   material_id: string;
@@ -33,6 +34,7 @@ interface Material {
   path?: string;
 }
 export interface Draft {
+  render_index_track_mode_on?: boolean;
   id: string;
   name: string;
   duration: number;
@@ -209,8 +211,15 @@ export function assemble(
     track.segments.push(s);
     for (const id of [s.material_id, ...s.extra_material_refs]) refs.add(id);
   }
-  doc.tracks = [...tracks.values()];
-  for (const t of doc.tracks) t.segments.sort((a, b) => a.target_timerange.start - b.target_timerange.start);
+  const layers = new Map(plan.rows.map(({ ref, clip, cue }) => [ref.lane, clip?.layer ?? cue?.layer ?? Infinity]));
+  doc.tracks = [...tracks.entries()].sort(([a, x], [b, y]) =>
+    Number(x.type === 'audio') - Number(y.type === 'audio') || layers.get(a)! - layers.get(b)!
+  ).map(([, track]) => track);
+  doc.render_index_track_mode_on = true;
+  doc.tracks.forEach((t, index) => {
+    t.segments.sort((a, b) => a.target_timerange.start - b.target_timerange.start);
+    for (const segment of t.segments) segment.track_render_index = index;
+  });
   if (new Set(doc.tracks.map((t) => t.id)).size !== tracks.size || segmentIndex(doc).size !== plan.rows.length)
     throw Error('片段或轨道标识冲突');
   for (const k of new Set([...Object.keys(doc.materials), ...Object.keys(staged?.materials ?? {})])) {

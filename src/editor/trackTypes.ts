@@ -21,6 +21,9 @@ export interface TrackFlags {
    * (collapsed = track-header collapse chevron → thin strip) */
   locked?: boolean;
   collapsed?: boolean;
+  /** Unscaled editor row height in CSS pixels. */
+  rowHeight?: number;
+  solo?: boolean;
   /** anchor speech triggers ducking; follower music ducks under anchors */
   role?: TrackRole;
   audioRouting?: { duckDepthDb?: number };
@@ -28,6 +31,8 @@ export interface TrackFlags {
 
 export type TrackUpdate = Partial<Omit<TrackFlags, 'kind' | 'role' | 'audioRouting' | 'captions'>> & {
   order?: number;
+  /** Absolute top-to-bottom position, independent of the track kind. */
+  layer?: number;
   role?: TrackRole | null;
   audioRouting?: { duckDepthDb?: number | null };
 };

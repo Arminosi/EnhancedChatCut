@@ -9,14 +9,16 @@ import type { Action } from './reducerActions';
 const TRACK_KIND_ORDER: readonly TrackKind[] = ['caption', 'video', 'audio'];
 
 export function placeTrack(s: TimelineState, track: TrackId, kind: TrackKind, order?: number): TrackId[] {
-  const groups = Object.fromEntries(TRACK_KIND_ORDER.map((entry) => [
-    entry,
-    timelineTrackIds(s).filter((id) => id !== track && trackKind(s, id) === entry),
-  ])) as Record<TrackKind, TrackId[]>;
-  const lane = groups[kind];
-  const sourceOrder = Math.max(0, Math.min(order ?? lane.length, lane.length));
-  lane.splice(kind === 'video' ? lane.length - sourceOrder : sourceOrder, 0, track);
-  return TRACK_KIND_ORDER.flatMap((entry) => groups[entry]);
+  const ids = timelineTrackIds(s).filter(id => id !== track);
+  const siblings = ids.filter(id => trackKind(s,id) === kind);
+  const rank = Math.max(0, Math.min(order ?? siblings.length, siblings.length));
+  const index = kind === 'video' ? siblings.length - rank : rank;
+  // A kind-relative insertion must not regroup existing interleaved tracks.
+  const at = siblings.length
+    ? index < siblings.length ? ids.indexOf(siblings[index]) : ids.indexOf(siblings.at(-1)!) + 1
+    : ids.findIndex(id => TRACK_KIND_ORDER.indexOf(trackKind(s,id)) > TRACK_KIND_ORDER.indexOf(kind));
+  ids.splice(at < 0 ? ids.length : at, 0, track);
+  return ids;
 }
 
 export function withTrackCaptions(s: TimelineState, captions: CaptionsData | null, track?: TrackId): TimelineState {

@@ -171,3 +171,42 @@ caption.words![0].text = '增量字幕';
 assert.equal((await saveNative('id',split.doc,published,api)).changes,1);
 assert.deepEqual(operations,['publish','commit']);
 console.log('PASS · imported draft export shares native commit path, no-op and detached draft protection');
+
+{
+  const { reduce } = await import('../editor/reducerTimeline');
+  const { JIANYING_LANE, resizeManualCue, updateManualCue } = await import('../captions/manualCaptions');
+  const main = { ...cues, tracks: [{id:'bottom',kind:'text'}, ...cues.tracks, {id:'top',kind:'text'}],
+    segments: [...cues.segments, ...['bottom','top'].map(id => ({
+      ...base, id, track_id:id, kind:'text', text:id, asset_id:id,
+    }))] };
+  const {doc, links} = buildProject(main,new Map(),{main,children:{}});
+  const tl = activeTimeline(doc);
+  const orders = {main: main.tracks.map(t => t.id)};
+  const link = {snapshot:main,links,name:'layers',timeline:tl.id,clips:snapshotClips(doc),orders};
+  const [upper, track, lower] = tl.trackOrder!;
+  const captions = captionsOnTrack(tl,track)!;
+  assert.equal(captions.words!.length,3);
+  const action = {type:'track.update' as const,track,patch:{layer:2}};
+  const locked = reduce(tl,{...action,patch:{locked:true}});
+  assert.equal(reduce(locked,action),locked);
+  Object.assign(tl,reduce(tl,{...action,patch:{rowHeight:70}}));
+  assert.equal(reviewAll(doc,link).changes.length,0);
+  Object.assign(tl,reduce(tl,action));
+  assert.deepEqual(tl.trackOrder,[upper,lower,track]);
+  assert.equal(tl.tracks![track]!.rowHeight,70);
+  const delta = reviewAll(doc,link).changes;
+  assert.equal(delta.length,1);
+  assert.deepEqual(delta[0].edit!.fields.trackOrder,['captions','bottom','top']);
+  const saved = {...link, orders:{main:['captions','bottom','top']}};
+  assert.equal(reviewAll(doc,saved).changes.length,0);
+  const payload = jianyingDraftPayload(doc,'test');
+  assert(payload.captions.every(c => c.kind === 'text' ? c.layer! > 0 : c.layer === 0));
+  const trimmed = resizeManualCue(captions,JIANYING_LANE,0,'end',-200)!;
+  assert.equal(trimmed.words![0].end,800);
+  const moved = updateManualCue(captions,JIANYING_LANE,0,'cue 0',6000,7000)!;
+  assert.equal(moved.wordOverrides![0].hidden,true);
+  assert.equal(moved.words![2].id,captions.words![0].id);
+  Object.assign(captions,moved);
+  assert.equal(reviewAll(doc,saved).changes.length,1);
+  console.log('PASS · interleaved subtitle stacking, lock, resize, trim and stable cue identity');
+}

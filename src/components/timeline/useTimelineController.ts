@@ -147,6 +147,7 @@ export function useTimelineController({
   const recorder = useRecorder(onRecordVoiceover ?? (() => {}));
   const toggleCaptions = (trackId: TrackId) => {
     const current = captionsOnTrack(state, trackId);
+    if (current && state.tracks?.[trackId]?.hidden) { commands.updateTrack(trackId, {hidden: false}); return; }
     if (current) { commands.updateCaptions({ enabled: !current.enabled }, trackId); return; }
     const captions = captionsForTrack(state, trackId);
     commands.setCaptions(captions ?? newManualCaptions(), trackId);
@@ -236,11 +237,21 @@ export function useTimelineController({
     [px, viewport.clientWidth, viewport.scrollLeft],
   );
 
-  // equal-height tracks; scale via Alt+wheel. (collapse UI removed — always full row)
-  // Duck role is set via agent edit_track / track menu — not permanent track-header widgets.
-  const rowHeightOf = (_id: TrackId) => {
-    return Math.max(MIN_ROW, Math.min(MAX_ROW * trackScale, TRACK_ROW * trackScale));
+  const [resize, setResize] = useState<{id:TrackId; height:number} | null>(null);
+  const mainLane = defaultTrackId(state, 'video');
+  const rowHeightOf = (id: TrackId) => {
+    const kind = trackKind(state, id);
+    const items = indexes.itemsByTrack.get(id);
+    const compact = kind === 'caption' || (items?.length && items.every(item => item.kind === 'text'));
+    const initial = compact ? 32 : kind === 'audio' ? 42 : id === mainLane ? 78 : TRACK_ROW;
+    const h = state.tracks?.[id]?.rowHeight;
+    return resize?.id === id ? resize.height : Math.round(Math.max(MIN_ROW,
+      Math.min(MAX_ROW, (h && Number.isFinite(h) ? h : initial) * trackScale)));
   };
+  const laneTops = new Map<TrackId,number>();
+  let y = 0;
+  for (const id of trackIds) { laneTops.set(id,y); y += rowHeightOf(id); }
+  const laneOffset = (a:TrackId,b:TrackId) => (laneTops.get(b) ?? 0) - (laneTops.get(a) ?? 0);
   const tracksHeight = trackIds.reduce((sum, id) => sum + rowHeightOf(id), 0);
   const majorSec = rulerMajorSeconds(px, state.fps);
   const majorFrames = Math.max(1, Math.round(majorSec * state.fps));
@@ -474,7 +485,7 @@ export function useTimelineController({
     closeTrackDrillMenu, backFromTrackDrillMenu, recorder, toggleCaptions,
     pickMode, addSelectionToChat, ctxMenu, setCtxMenu, fxClip, setFxClip, clipJob, setClipJob,
     beginRelink, relinkFile, beginTrackInsert, insertTrackFiles, exportMg, convertToVideo,
-    innerW, visibleWindow, rowHeightOf, tracksHeight,
+    innerW, visibleWindow, rowHeightOf, tracksHeight, laneOffset, setResize,
     majorFrames, minorFrames, minorTicksPerMajor, rulerSpanFrames,
     frameFromClientX, trackFromClientY, copyCaptionSelections, pasteCaptionClipboard,
     pointer, drag, marquee, pickDrag, startPick, onPointerMove, onPointerUp, onPointerCancel,

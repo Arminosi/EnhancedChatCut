@@ -5,7 +5,7 @@ import { timelineTrackIds, trackKind, type TimelineState, type TrackId } from '.
 import type { CaptionPage, CaptionsData } from './types';
 import { theme, themeAlpha } from '../theme';
 import { useT } from '../i18n/locale';
-import { resizedManualCueTiming, type ManualCueEdge } from './manualCaptions';
+import { JIANYING_LANE, resizedManualCueTiming, type ManualCueEdge } from './manualCaptions';
 import { findCaptionPreviewTarget } from './captionPreviewTarget';
 import {
   captionSelectionKey, captionSelectionRef, resolveCaptionSelection,
@@ -73,7 +73,7 @@ function CaptionCueBlock({
   return (
     <div className={`cc-caption-track-cue${selected ? ' selected' : ''}`} data-caption-selection-owner="timeline-cue"
       title={text} tabIndex={selectionRef && !locked ? 0 : undefined}
-      style={{ left: startFrame * px, width: Math.max(18, durationFrames * px),
+      style={{ left: startFrame * px, width: Math.max(3, durationFrames * px),
         transform: move.drag?.key === key && moveOffsetY ? `translate3d(0, ${moveOffsetY}px, 0)` : undefined,
         zIndex: move.drag?.key === key || selectionMoveFrames ? 10 : undefined }}
       onPointerDown={(event) => {
@@ -112,7 +112,7 @@ function CaptionCueBlock({
 }
 
 export function CaptionTrackLane({
-  state, captions, trackId, playheadFrame, px, rowHeight, hidden, locked, snapping, trackFromClientY,
+  state, captions, trackId, playheadFrame, px, rowHeight, laneOffset, hidden, locked, snapping, trackFromClientY,
   selectedCaptions: controlledSelectedCaptions, selectedItemIds = [], selectionMovePreview = null,
   onSelectCaption, onSelectionMovePreview = () => {}, onMoveTimelineSelection = () => {},
   onUpdate, onMove, onDelete, onCopyCue, onPasteCue, onSeedChat,
@@ -120,7 +120,7 @@ export function CaptionTrackLane({
   onDropExternalFiles, frameFromClientX, onTrackContextMenu,
 }: {
   state: TimelineState; captions: CaptionsData | null; trackId: TrackId; playheadFrame: number; px: number;
-  hidden: boolean; locked: boolean; snapping: boolean; rowHeight: number; trackFromClientY: (clientY: number) => TrackId;
+  hidden: boolean; locked: boolean; snapping: boolean; rowHeight: number; laneOffset?: (a:TrackId,b:TrackId)=>number; trackFromClientY: (clientY: number) => TrackId;
   selectedCaptions?: CaptionSelectionRef[];
   selectedItemIds?: readonly string[];
   selectionMovePreview?: TimelineSelectionMovePreview | null;
@@ -208,7 +208,7 @@ export function CaptionTrackLane({
   const moveOffsetY = move.drag
     && trackKind(state, move.drag.targetTrackId) === 'caption'
     && !state.tracks?.[move.drag.targetTrackId]?.locked
-    ? (trackIds.indexOf(move.drag.targetTrackId) - trackIds.indexOf(trackId)) * rowHeight
+    ? laneOffset?.(trackId,move.drag.targetTrackId) ?? (trackIds.indexOf(move.drag.targetTrackId) - trackIds.indexOf(trackId)) * rowHeight
     : 0;
   const remove = (target: ManualCueTarget) => {
     selectCaption(null);
@@ -277,7 +277,7 @@ export function CaptionTrackLane({
   };
   return (
     <div className="cc-caption-track-lane" data-caption-selection-region="timeline" style={{
-      background: locked ? `color-mix(in srgb, ${theme.bg} 70%, ${themeAlpha.shadow(1)})` : theme.bg,
+      background: locked ? `color-mix(in srgb, ${theme.bg} 70%, ${themeAlpha.shadow(1)})` : undefined,
       opacity: hidden ? 0.4 : locked ? 0.75 : 1,
       overflow: move.drag || selectionMove.drag ? 'visible' : undefined,
       zIndex: move.drag || selectionMove.drag ? 20 : undefined,
@@ -306,10 +306,11 @@ export function CaptionTrackLane({
         const target = page.words.length === 1 && page.words[0]?.id ? targets.get(page.words[0].id) : undefined;
         const cueId = target ? page.words[0]?.id : undefined;
         const key = target ? `${target.laneId}:${cueId ?? 'unresolved'}` : `${page.start}:${index}`;
-        const previewTarget = !target && captions
+        const native = target?.laneId === JIANYING_LANE;
+        const previewTarget = (!target || native) && captions
           ? findCaptionPreviewTarget(captions, state.items, state.fps, (page.start + page.end) / 2)
           : null;
-        const selectionRef = target && cueId
+        const selectionRef = target && cueId && !native
           ? { trackId, kind: 'manual' as const, laneId: target.laneId, cueId }
           : previewTarget ? captionSelectionRef(trackId, previewTarget) : null;
         const selected = selectedCaptions.some(

@@ -199,6 +199,22 @@ def apply_changes(root, changes, uid, touch):
         local = _index(doc)
         ident = change["id"]
         f = change["fields"]
+        if ident == "tracks" and isinstance(f, dict) and set(f) == {"trackOrder"}:
+            order = f["trackOrder"]
+            require(not change.get("clone") and not change.get("remove"))
+            require(isinstance(order, list) and order and all(isinstance(k, str) and k in tracks for k in order))
+            selected = set(order)
+            require(len(selected) == len(order) and len(tracks) == len(doc["tracks"]))
+            # Keep unrepresented tracks in their original slots.
+            positions = iter(order)
+            doc["tracks"] = [tracks[next(positions)] if t["id"] in selected else t for t in doc["tracks"]]
+            doc["render_index_track_mode_on"] = True
+            for index, track in enumerate(doc["tracks"]):
+                for segment in track.get("segments", []):
+                    if segment.get("track_render_index", 0) != index:
+                        segment["track_render_index"] = index
+                        touch(segment)
+            continue
         require(isinstance(f,dict) and f.keys() <= ALLOWED)
         clone = change.get("clone")
         s,t = lookup[clone or ident]

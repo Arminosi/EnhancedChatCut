@@ -16,7 +16,7 @@ interface Host {
   importFile(path: string, name: string): Promise<{ src: string; contentHash: string }>;
   reveal(path: string): Promise<void>;
 }
-interface RecordFile { library?: string; token: string; binding: Binding; previous?: Segment[]; previousClips?:Binding["clips"] }
+interface RecordFile { library?: string; token: string; binding: Binding; previous?: Segment[]; previousOrders?:Binding["orders"]; previousClips?:Binding["clips"] }
 interface Pending { library: string; source: Source; paths: Map<string,string> }
 function id(value: string) {
   if (typeof value !== 'string' || !/^[a-zA-Z0-9_-]{1,100}$/.test(value)) throw new Error('无效的工程标识');
@@ -89,6 +89,7 @@ export function createJianyingService(host: Host): JianyingApi {
         let detail = '回滚最近一次提交，保留编辑器中的修改。';
         let expected = record.previous;
         const advanced = !!binding.clips;
+        const nextOrders = rollback ? record.previousOrders : {...binding.orders};
         let nextClips = record.previousClips;
         if (advanced && edits) {
           if (!edits.length || edits.length>512 || new Set(edits.map(e=>e.id)).size!==edits.length)
@@ -97,6 +98,14 @@ export function createJianyingService(host: Host): JianyingApi {
           for(const change of edits){
             const patch=change.edit;
             if(!patch)throw Error('缺少编辑字段');
+            if (patch.id === 'tracks' && change.id === 'tracks:'+patch.sequence && nextOrders) {
+              const ids = patch.fields.trackOrder;
+              if (!Array.isArray(ids) || !ids.length || !ids.every(id => typeof id === 'string') ||
+                new Set(ids).size !== ids.length || Object.keys(patch.fields).length !== 1 ||
+                patch.clone || patch.remove) throw Error('无效的轨道层级');
+              nextOrders[patch.sequence] = ids;
+              continue;
+            }
             const base=patch.clone?binding.clips!.find(c=>c.id===patch.clone && c.sequence===patch.sequence):clips.get(change.id);
             if(!base || base.sequence!==patch.sequence || (!patch.clone && base.id!==patch.id))
               throw Error('片段关联已失效');
@@ -158,6 +167,11 @@ export function createJianyingService(host: Host): JianyingApi {
         if(advanced){
           const layout=await client.manifest(after.revision);
           if(!layout||!nextClips)throw Error('缺少提交回读');
+          for (const [sequence, ids] of Object.entries(nextOrders ?? {})) {
+            const t = sequence === 'main' ? layout.main : layout.children[sequence];
+            const actual = t?.tracks.map(track => track.id).filter(id => ids.includes(id));
+            if (JSON.stringify(actual) !== JSON.stringify(ids)) throw Error('轨道层级回读不一致，勿重复提交');
+          }
           for(const clip of nextClips){
             const t=clip.sequence==='main'?layout.main:layout.children[clip.sequence];
             const row=t?.segments.find(s=>s.id===clip.id);
@@ -172,6 +186,8 @@ export function createJianyingService(host: Host): JianyingApi {
             clip.material=row.asset_id;
           }
           record.previousClips=rollback?undefined:binding.clips;
+          record.previousOrders=rollback?undefined:binding.orders;
+          binding.orders=nextOrders;
           binding.clips=nextClips;
         }
         record.previous = rollback ? undefined : snapshot.segments;
@@ -260,8 +276,10 @@ export function createJianyingService(host: Host): JianyingApi {
         c.exactStart=s.timeline_start_us;
         c.exactEnd=c.exactStart+s.timeline_duration_us;
       }
+      const orders = clips && layout ? Object.fromEntries(Object.entries({main:layout.main,...layout.children})
+        .map(([key,t]) => [key, [...t.tracks.filter(row => row.kind !== 'audio'), ...t.tracks.filter(row => row.kind === 'audio')].map(row => row.id)])) : undefined;
       pending.delete(token);
-      await writeFile(file(project), JSON.stringify({ token, library, binding: { name, snapshot, timeline, links, clips } }),
+      await writeFile(file(project), JSON.stringify({ token, library, binding: { name, snapshot, timeline, links, clips, orders } }),
         { flag: 'wx', mode: 0o600 });
     },
     async binding(project) {

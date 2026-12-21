@@ -1,3 +1,4 @@
+import { TrackStack } from './TrackStack';
 import { visualState,invalidRanges } from '../jianying/reference';
 import { RuntimeVideo } from './TimelineMediaLayer';
 import { LocalBlur } from '../jianying/Effects';
@@ -162,7 +163,8 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
       : undefined;
   };
   const isHidden = (t: TimelineItem['track']) => state.tracks?.[t]?.hidden ?? false;
-  const isMuted = (t: TimelineItem['track']) => forceMuted || (state.tracks?.[t]?.muted ?? false);
+  const solo = Object.values(state.tracks ?? {}).some(t => t?.solo);
+  const isMuted = (t: TimelineItem['track']) => forceMuted || (solo && !state.tracks?.[t]?.solo) || (state.tracks?.[t]?.muted ?? false);
   const trackIds = timelineTrackIds(state);
   const visualTracks = trackIds.filter((id) => trackKind(state, id) === 'video');
   // hidden track = fully disabled (no picture, no sound)
@@ -173,7 +175,8 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
     : visualTracks.indexOf(b.track) - visualTracks.indexOf(a.track));
   // Jianying can vary stacking order per segment within a single track.
   // Only re-sort imported slots while the clips remain on their source lanes.
-  const originalLane = (i: TimelineItem) => !!i.jianying && !i.jianying.segment.trackOrderMode &&
+  const slotTracks = ordered.map(i => i.track);
+  const originalLane = (i: TimelineItem) => !state.manualTrackOrder && !!i.jianying && !i.jianying.segment.trackOrderMode &&
     state.tracks?.[i.track]?.jianyingTrackId === i.jianying.segment.track_id;
   const imported = ordered.filter(originalLane).sort((a,b) =>
     (a.jianying!.segment.render_index ?? 0) - (b.jianying!.segment.render_index ?? 0));
@@ -331,6 +334,10 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
           listener={onSelectedPreviewStatus}
         />
       ))}
+      <TrackStack ids={trackIds} lanes={[
+        sharedVisualGroups.map(group => group[0]!.track), slotTracks,
+        glWindows.map(w => w.incoming.track), captionEntries.map(c => c.id),
+      ]}>
       {sharedVisualGroups.map((group) => (
         <SharedVideoVisualGroup
           key={`sv:${group[0]!.id}`}
@@ -423,7 +430,7 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
           </Sequence>
         );
       })}
-      {/* GLSL transition windows: painted over both clips, beneath captions */}
+      {/* GLSL transition windows: painted over clips on the incoming track */}
       {glWindows.map((w) => (
         <Sequence key={w.key} from={w.from} durationInFrames={w.L} premountFor={premountFrames} name={`tr:${w.type}`}>
           <GlTransition
@@ -438,6 +445,12 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
           />
         </Sequence>
       ))}
+      {captionEntries.map(({ id, captions }) => captions?.enabled && !isHidden(id)
+        ? <AbsoluteFill key={id} style={{isolation:'isolate',pointerEvents:'none'}}>
+            <CaptionsLayer captions={captions} items={state.items} />
+          </AbsoluteFill>
+        : null)}
+      </TrackStack>
       {audio.map((item) => (
         <AudioClip
           key={item.id}
@@ -461,9 +474,6 @@ function TimelineContent({ state, project, transparent, browserRenderer = false,
           browserRenderer={browserRenderer}
         />
       ))}
-      {captionEntries.map(({ id, captions }) => captions?.enabled && !isHidden(id)
-        ? <CaptionsLayer key={id} captions={captions} items={state.items} />
-        : null)}
       {original && <OriginalPicture src={original.src} browserRenderer={browserRenderer} dirty={dirty}/>}
       {state.watermark?.enabled && state.watermark.text
         && <WatermarkLayer watermark={state.watermark} canvasH={state.height} />}

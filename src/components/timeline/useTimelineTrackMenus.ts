@@ -3,6 +3,7 @@ import type { EditorCommands } from '../../editor/store';
 import { captionsOnTrack, trackKind, type TimelineState, type TrackId } from '../../editor/types';
 import type { CaptionCueMove } from '../../captions/useCaptionCueGestures';
 import {
+  editableWords, nativeCuePatch,
   appendManualCueToFirstLane,
   isManualCaptionEntry,
   newManualCaptions,
@@ -38,10 +39,10 @@ export function useTimelineTrackMenus({ state, commands, t }: UseTimelineTrackMe
     if (!source) return;
     const targetTrackId = trackKind(state, move.targetTrackId) === 'caption'
       && !state.tracks?.[move.targetTrackId]?.locked ? move.targetTrackId : sourceTrackId;
-    const sourceLane = source.sourceEntries?.find((entry) => entry.id === move.laneId);
-    const sourceCue = sourceLane?.words?.[move.index];
+    const words = editableWords(source, move.laneId);
+    const sourceCue = words?.[move.index];
     if (targetTrackId === sourceTrackId) {
-      const others = (sourceLane?.words ?? []).filter((_, index) => index !== move.index);
+      const others = (words ?? []).filter((_, index) => index !== move.index);
       const placed = placeManualCueTiming(others, move.startMs, move.endMs - move.startMs);
       if (!placed || (sourceCue?.start === placed.start && sourceCue.end === placed.end)) return;
       const patch = updateManualCue(
@@ -56,6 +57,21 @@ export function useTimelineTrackMenus({ state, commands, t }: UseTimelineTrackMe
       return;
     }
     const target = captionsOnTrack(state, targetTrackId) ?? newManualCaptions();
+    if (source.jianyingCues || target.jianyingCues) {
+      if (!source.jianyingCues || !target.jianyingCues || !sourceCue) {
+        setCaptionError(t('剪映字幕只能移至另一条剪映字幕轨道'));
+        return;
+      }
+      const dest = target.words ?? [];
+      const timing = placeManualCueTiming(dest, move.startMs, move.endMs - move.startMs);
+      if (!timing) return;
+      const merged = [...dest, {...sourceCue, ...timing}].sort((a,b) => a.start-b.start);
+      commands.batch([
+        { type: 'updateCaptions', patch: removeManualCue(source, move.laneId, move.index), track: sourceTrackId },
+        { type: 'updateCaptions', patch: nativeCuePatch(target, merged, source), track: targetTrackId },
+      ], t('移动字幕'));
+      return;
+    }
     const targetWords = promoteCaptionEntries(target, state.items).find(isManualCaptionEntry)?.words ?? [];
     const placed = placeManualCueTiming(targetWords, move.startMs, move.endMs - move.startMs);
     if (!placed) return;

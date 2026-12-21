@@ -16,7 +16,12 @@ const flagBtn = (active: boolean): React.CSSProperties => ({
   color: theme.textMuted, opacity: active ? 0.35 : 1, flexShrink: 0,
 });
 
+type Handle = ReturnType<ReturnType<typeof import('./useTrackLayout').useTrackLayout>['handle']>;
 interface TrackHeadProps {
+  textLane?: boolean;
+  reorder: Handle;
+  resize: Handle;
+  height:number;
   trackId: TrackId;
   kind: TrackKind;
   /** Stable title, e.g. 视频1 / V1 — never the custom name. */
@@ -50,7 +55,7 @@ function trackDeleteTitle(
 }
 
 export function TrackHead({
-  trackId, kind, trackName, customName, config, deleteBlockedReason, onDelete, menuElevated, width,
+  trackId, kind, textLane, trackName, customName, config, reorder, resize, height, deleteBlockedReason, onDelete, menuElevated, width,
   commands, onToggleCaptions, onToggleCaptionMenu, onToggleDuckMenu, duckMenuPos, onCloseDuckMenu, onBackDuckMenu, children,
 }: TrackHeadProps) {
   const t = useT();
@@ -59,22 +64,23 @@ export function TrackHead({
   const locked = config.locked ?? false;
   const isCaption = kind === 'caption';
   const deleteTitle = trackDeleteTitle(deleteBlockedReason, t);
-  const tagColor = kind === 'video' ? theme.trackVideo : kind === 'audio' ? theme.trackAudioA1 : theme.trackCaption;
   const nameTitle = config.role === 'anchor' ? `${trackName} · ${t('主轨（闪避）')}`
     : config.role === 'follower' ? `${trackName} · ${t('跟随（闪避）')}`
       : trackName;
   return (
     <div className="cc-track-head" style={{ width, ...(menuElevated ? { zIndex: 40 } : {}) }}>
       <div className="cc-track-head-controls">
-        <span className="cc-track-name" title={t('{name}（{id}）', { name: nameTitle, id: trackId })} style={{ background: tagColor }}>
-          <span className="cc-track-name-title">{trackName}</span>
-          {customName && <span className="cc-track-name-custom">{customName}</span>}
-        </span>
+        <button type="button" className="cc-track-name" {...reorder} disabled={locked}
+          title={nameTitle + (customName ? ' · '+customName : '') + ' · 上下拖动调整层级'} aria-label={trackName+' 调整层级'}>
+          <span aria-hidden>{kind==='caption' ? 'CC' : textLane ? 'TT' : kind==='audio' ? '♫' : <Icon name="video" size={14}/>}</span>
+          <span className="cc-track-name-title">{height>=38 ? trackName : trackName.replace(/[^0-9]/g,'')}</span>
+        </button>
+        <button style={{ ...flagBtn(false), color: locked ? theme.gold : '#ededed' }} title={locked ? t('解锁轨道') : t('锁定轨道（禁止移动 / 裁剪 / 删除 / 落轨）')} onClick={() => commands.toggleTrackFlag(trackId, 'locked')}><Icon name={locked ? 'lock' : 'unlock'} size={14} /></button>
         <button style={flagBtn(hidden)} title={hidden ? t('显示轨道') : t('隐藏轨道')} onClick={isCaption ? onToggleCaptions : () => commands.toggleTrackFlag(trackId, 'hidden')}><Icon name={hidden ? 'eyeOff' : 'eye'} size={14} /></button>
-        {!isCaption && <button style={flagBtn(muted)} title={muted ? t('取消静音') : t('静音轨道')} onClick={() => commands.toggleTrackFlag(trackId, 'muted')}><Icon name={muted ? 'volumeOff' : 'volume'} size={14} /></button>}
-        <button style={{ ...flagBtn(false), color: locked ? theme.gold : theme.textMuted }} title={locked ? t('解锁轨道') : t('锁定轨道（禁止移动 / 裁剪 / 删除 / 落轨）')} onClick={() => commands.toggleTrackFlag(trackId, 'locked')}><Icon name={locked ? 'lock' : 'unlock'} size={14} /></button>
+        {!isCaption && !textLane && <button style={{...flagBtn(false),color:muted?'#00cfda':'#eee'}} title={muted ? t('取消静音') : t('静音轨道')} onClick={() => commands.toggleTrackFlag(trackId, 'muted')}><Icon name={muted ? 'volumeOff' : 'volume'} size={14} /></button>}
+        {!isCaption && !textLane && <button className="cc-track-solo" aria-pressed={!!config.solo} title={config.solo?'取消独听':'独听轨道'} onClick={()=>commands.updateTrack(trackId,{solo:!config.solo})}>S</button>}
         {isCaption && <button data-caption-menu-trigger style={flagBtn(false)} title={t('字幕样式与翻译')} onClick={(e) => onToggleCaptionMenu(e.currentTarget.getBoundingClientRect())}><Icon name="chevronDown" size={12} /></button>}
-        {!isCaption && <button data-duck-menu-trigger style={{ ...flagBtn(false), color: config.role === 'anchor' || config.role === 'follower' ? theme.gold : theme.textMuted }} title={t('自动闪避（混音角色：主轨说话 / 跟随背景乐）')} onClick={(e) => onToggleDuckMenu(e.currentTarget.getBoundingClientRect())}><Icon name="sliders" size={13} /></button>}
+        {!isCaption && !textLane && <button data-duck-menu-trigger style={{ ...flagBtn(false), color: config.role === 'anchor' || config.role === 'follower' ? theme.gold : theme.textMuted }} title={t('自动闪避（混音角色：主轨说话 / 跟随背景乐）')} onClick={(e) => onToggleDuckMenu(e.currentTarget.getBoundingClientRect())}><Icon name="sliders" size={13} /></button>}
         <button
           type="button"
           className="cc-track-fixed-action"
@@ -85,6 +91,9 @@ export function TrackHead({
           <Icon name="trash" size={13} />
         </button>
       </div>
+      <div className="cc-row-height" {...resize} role="separator" tabIndex={0} aria-orientation="horizontal"
+        aria-label={trackName+' 调整高度'} aria-valuenow={height} aria-valuemin={28} aria-valuemax={180}
+        title="拖动调整轨道高度，双击恢复默认高度"/>
       {children}
       {duckMenuPos && (
         <DuckMenu trackId={trackId} config={config} pos={duckMenuPos} commands={commands} onClose={onCloseDuckMenu} onBack={onBackDuckMenu ?? onCloseDuckMenu} />

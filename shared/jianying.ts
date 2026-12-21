@@ -110,6 +110,7 @@ export interface Edit { id:string; sequence:string; fields:Record<string,unknown
 export interface Binding {
   publication?: { name?: string; error?: string };
   clips?:ClipState[];
+  orders?:Record<string,string[]>;
   name: string;
   timeline: string;
   links: Link[];

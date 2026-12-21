@@ -56,7 +56,7 @@ export function buildLayout(layout: Layout, assets: Map<string, MediaAsset>) {
       throw new Error('草稿缺少有效画幅或帧率');
     const frame = (us: number) => Math.round(us * fps / 1e6);
     const tracks: Record<string,TrackFlags> = {};
-    const lanes = {video: [] as string[], audio: [] as string[], caption: [] as string[]};
+    const lanes = {video: [] as string[], audio: [] as string[]};
     const items: TimelineItem[] = [];
     // Split mixed source tracks for editing while keeping the native track ID
     // on both lanes so a writeback never converts a subtitle to a title.
@@ -70,11 +70,11 @@ export function buildLayout(layout: Layout, assets: Map<string, MediaAsset>) {
     for (const {t, rows} of groups) {
       const track = uid('track');
       const kind = t.kind === 'audio' ? 'audio' : rows.length && rows.every(s => s.kind === 'subtitle') ? 'caption' : 'video';
-      lanes[kind].push(track);
+      lanes[kind === 'audio' ? 'audio' : 'video'].push(track);
       const hidden = !!rows.length && rows.every(s => s.visible === false);
       const name = t.name || ({audio:'音频',text:'文字',effect:'特效'} as Record<string,string>)[t.kind] || '画面';
       const flags = tracks[track] = {kind, name: kind === 'caption' ? t.name || '剪映字幕' : name,
-        muted: !!t.muted, hidden, jianyingTrackId: t.id} as TrackFlags;
+        muted: !!t.muted, hidden: kind !== 'caption' && hidden, jianyingTrackId: t.id} as TrackFlags;
       if (kind === 'caption') {
         const first = rows[0]!;
         const pos = first.placement?.transform;
@@ -82,7 +82,7 @@ export function buildLayout(layout: Layout, assets: Map<string, MediaAsset>) {
         const cueOffsets: Record<string,{x:number;y:number}> = {};
         flags.captions = {
           cueOffsets, jianyingCues,
-          enabled:true, template:'plain', pacing:'word',
+          enabled:!hidden, template:'plain', pacing:'word',
           styleOverride:{fontSize:(first.style?.size ?? 5)/100, color:color(first.style?.color)},
           layout:{anchor:'center',offsetXRatio:(pos?.x ?? 0)/2,offsetYRatio:-(pos?.y ?? 0)/2},
           wordOverrides:Object.fromEntries(rows.flatMap((s,i) => !hidden && s.visible === false ? [[i,{hidden:true}]] : [])),
@@ -145,7 +145,7 @@ export function buildLayout(layout: Layout, assets: Map<string, MediaAsset>) {
     }
     return {id,order,name:order ? data.name + ' · ' + order : '剪映 · 活动时间线', fps,
       width:canvas.width,height:canvas.height,items,tracks,selectedId:null,
-      trackOrder:[...lanes.caption,...lanes.video.reverse(),...lanes.audio]};
+      trackOrder:[...lanes.video.reverse(),...lanes.audio]};
   }
   const activeTimelineId = uid('tl');
   const doc: ProjectDoc = {version:CURRENT_PROJECT_VERSION,assets:[...new Set(assets.values())],mediaFolders:[],activeTimelineId,
